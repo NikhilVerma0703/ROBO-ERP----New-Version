@@ -100,6 +100,21 @@ Verified on a database that already held data: the migration applied cleanly, ex
   - Slab Records, Complete Details, Reports, the hourly chart and both downloads show the results in the table above.
 - **Layout:** checked at desktop (1280), tablet (820) and phone (390) widths. Every Liquid/Powder control is clickable, with no sideways scrolling. One bug was found and fixed during this check: on tablet the Name box had been squeezed to 26 px.
 
+## Photo size (added 21 Nov 2026, for the main ERP)
+
+The main ERP is served from Vercel, which refuses a request body over 4.5 MB.
+So the page shrinks a photo **on the device before upload**, when it is over
+2 MB or wider than 2560 px on its longest side: it becomes a JPEG of at most
+2560 px. A small photo is uploaded exactly as taken. The original and the
+edited image then upload together well under the limit.
+
+## Sent to the main ERP
+
+This change ships as `robo-2026-11-21.mbox` (copy in `patches/`), together with
+CR-001 and CR-002: 3 commits on main at `8a00ab83`. In the main ERP the
+database change is `scripts/0160-robo-trial-slab-entry.sql`, not a Prisma
+migration; run it before deploying.
+
 ## Not covered / notes
 
 - **The camera button** opens the device camera on a phone or tablet. It could not be tested here, since there is no camera in the test browser; the Gallery path uses the same editor and upload.

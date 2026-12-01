@@ -168,7 +168,7 @@ export async function renderEdited(img: HTMLImageElement, edits: PhotoEdits, typ
   const map = (p: Pt) => ({ x: (p.x - crop.x) * k, y: (p.y - crop.y) * k });
   for (const s of edits.shapes) drawShape(ctx, s, map, k);
   return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("render failed"))), type, 0.92));
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("render failed"))), type, 0.85)); // 0.85: the edited copy and the original upload together (Vercel 4.5 MB)
 }
 
 export function PhotoEditor({ src, initialEdits, initialNotes, title, onCancel, onSave }: {
@@ -342,8 +342,11 @@ export function PhotoEditor({ src, initialEdits, initialNotes, title, onCancel, 
     try {
       const edited = editsAreEmpty(edits) ? null : await renderEdited(img, edits);
       await onSave({ edits, edited, notes: notes.trim(), img });
-    } catch {
-      setError("The photo could not be saved — try again.");
+    } catch (e) {
+      // The upload's own sentence when it has one (e.g. too large to send).
+      setError((e as Error)?.message && (e as Error).message !== "render failed"
+        ? (e as Error).message
+        : "The photo could not be saved — try again.");
       setSaving(false);
     }
   };

@@ -22,7 +22,61 @@ export interface PhotoRef {
 
 const photoUrl = (id: string, v: "edited" | "original") => `/api/robo/trial/photos/${id}?v=${v}`;
 
+/* A phone photo is often 4–8 MB, and the ERP is served from Vercel, which
+   refuses a request body over 4.5 MB. So a photo is brought within bounds on
+   the device BEFORE it is uploaded: one over 1.5 MB, or wider than 2048 px on
+   its longest side, is re-encoded as a JPEG of at most 2048 px — plenty to
+   read a vein or a colour from. A small photo is uploaded exactly as taken.
+   The original and the edited image travel in ONE request, so the pair is
+   checked as well (PAIR_LIMIT) and the edited copy squeezed if it must be. */
+const MAX_SIDE = 2048;
+const SHRINK_OVER = 1.5 * 1024 * 1024;
+const UPLOAD_LIMIT = 4 * 1024 * 1024;
+const PAIR_LIMIT = 3.8 * 1024 * 1024;
+
+/** Re-encodes a JPEG/PNG blob at a lower quality (same size in pixels). */
+async function squeeze(blob: Blob, quality: number): Promise<Blob> {
+  const bmp = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0);
+  bmp.close();
+  const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+  return out ?? blob;
+}
+
+async function preparePhoto(file: File): Promise<File> {
+  let bmp: ImageBitmap | null = null;
+  try { bmp = await createImageBitmap(file); } catch { bmp = null; }
+  if (!bmp) {
+    // A format this browser cannot draw (e.g. HEIC outside Safari): sent as it is, if it fits.
+    if (file.size > UPLOAD_LIMIT) throw new Error("This photo is too large to send and cannot be resized in this browser — take it again as a JPEG.");
+    return file;
+  }
+  const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+  if (file.size <= SHRINK_OVER && scale === 1) { bmp.close(); return file; }
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  if (!blob) return file;
+  return new File([blob], (file.name || "photo").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+}
+
 async function upload(fields: { original?: File; fromId?: string; edited: Blob | null; edits: PhotoEdits | null; notes: string }): Promise<PhotoRef> {
+  // The pair must fit one request (see PAIR_LIMIT): squeeze the edited copy if not.
+  let edited = fields.edited;
+  for (const q of [0.75, 0.6, 0.45]) {
+    if (!edited || (fields.original?.size ?? 0) + edited.size <= PAIR_LIMIT) break;
+    edited = await squeeze(edited, q);
+  }
+  if (edited && (fields.original?.size ?? 0) + edited.size > PAIR_LIMIT) {
+    throw new Error("This photo is too large to save with its edits — use Size 50% in the editor and save again.");
+  }
+  fields = { ...fields, edited };
   const fd = new FormData();
   if (fields.original) fd.append("original", fields.original);
   if (fields.fromId) fd.append("fromId", fields.fromId);
@@ -50,12 +104,17 @@ export function ReferencePhotoField({ value, onChange, label, required }: {
   // A picked file is shown through an object URL; let it go when done.
   useEffect(() => () => { if (editing?.file) URL.revokeObjectURL(editing.src); }, [editing]);
 
-  const pick = (file: File | undefined) => {
+  const pick = async (picked: File | undefined) => {
     setError("");
-    if (!file) return;
-    if (!file.type.startsWith("image/")) { setError("Pick an image."); return; }
-    if (file.size > 15 * 1024 * 1024) { setError("That photo is larger than 15 MB."); return; }
-    setEditing({ src: URL.createObjectURL(file), file });
+    if (!picked) return;
+    if (!picked.type.startsWith("image/")) { setError("Pick an image."); return; }
+    if (picked.size > 15 * 1024 * 1024) { setError("That photo is larger than 15 MB."); return; }
+    try {
+      const file = await preparePhoto(picked);
+      setEditing({ src: URL.createObjectURL(file), file });
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   const btn = "rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 [@media_screen_and_(pointer:coarse)]:min-h-[40px]";
