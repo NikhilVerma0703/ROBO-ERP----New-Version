@@ -68,9 +68,12 @@ export interface EnteredRow {
  * number (latestSerialNumber / latestNumericSlab), so a row saved without an
  * S.No., or with a slab number like 140748-A, is stepped over, not counted on.
  */
-export async function lastEnteredRows(db: EntryDb, take: number = RECENT_ROWS, trial = false): Promise<EnteredRow[]> {
+export async function lastEnteredRows(db: EntryDb, take: number = RECENT_ROWS, trial = false, anyPage = false): Promise<EnteredRow[]> {
   const select = { serialNumber: true, slabNumber: true } as const;
-  const scope = entryScope(trial);
+  // CR-005: `anyPage` — the last slab entered from EITHER page. Trial Slab Entry
+  // counts its next slab NUMBER on from it: slab numbers are the line's physical
+  // sequence, so a trial slab made after regular slab 150636 is 150637.
+  const scope = anyPage ? {} : entryScope(trial);
   const running = await db.roboProductionRecord.findMany({
     where: { shift: { status: "ACTIVE" }, ...scope },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],

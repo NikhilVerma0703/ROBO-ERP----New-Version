@@ -15,6 +15,7 @@
  * must be exactly right: what the target batch's fields are, and whether the
  * target is genuinely a DIFFERENT batch (a real split) or the same one.
  */
+import { canonBatchNo } from "./batchNo.ts";
 
 export interface BatchFields {
   batchNo: string | null;
@@ -49,18 +50,37 @@ export function resolveTargetBatch(current: BatchFields, change: BatchChange): B
   };
 }
 
-const normNo = (s: string | null | undefined) => (s ?? "").trim();
+/* CR-004 (30 Nov 2026): the number compares by canonBatchNo — case and
+   formatting folded, "d1404" is "D-1404" — the key the import and the setup
+   lookups already use. It compared trimmed text only, so retyping the batch's
+   own number as "d1404" on slab edit split the run off into a second setup of
+   the same batch. A real prefix still counts: "A-1404" is not "D-1404". */
+const normNo = (s: string | null | undefined) => canonBatchNo(s);
 const normDesign = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 
 /**
  * Whether two batches are the SAME batch — matched on number AND design together,
  * so 1404/Bellagio and 1404/Crystallo are different batches (a reused number is
  * not the same run). Design compares case-insensitively and trimmed, the number
- * trimmed: how the same batch gets typed twice by hand. Target Slabs is NOT part
- * of identity — it is an attribute of the batch, not what names it.
+ * by its canonical form (CR-004): how the same batch gets typed twice by hand.
+ * Target Slabs is NOT part of identity — it is an attribute of the batch, not
+ * what names it.
  */
 export function sameBatchIdentity(a: BatchFields, b: BatchFields): boolean {
   return normNo(a.batchNo) === normNo(b.batchNo) && normDesign(a.designName) === normDesign(b.designName);
+}
+
+/**
+ * CR-004: the setup a split run joins — the first of the shift's other regular
+ * setups that is the same batch as the target (sameBatchIdentity), or null when
+ * there is none and a new one is made. It matched the batch number exactly, so
+ * a run split into "d1404" never found the shift's "D-1404".
+ */
+export function joinTargetId(
+  candidates: readonly { id: string; batchNo: string | null; designName: string }[],
+  target: BatchFields,
+): string | null {
+  return candidates.find((c) => sameBatchIdentity({ batchNo: c.batchNo, designName: c.designName, targetSlabs: null }, target))?.id ?? null;
 }
 
 /** A real split moves slabs to a DIFFERENT batch (number or design changed). When

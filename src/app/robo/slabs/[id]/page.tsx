@@ -9,12 +9,11 @@ import { slabStatusClass, slabStatusLabel, machineLabel } from "@/lib/robo/utils
 import { productionDateOf } from "@/lib/robo/productionDate";
 import { productionShiftOf, shiftOptionLabel } from "@/lib/robo/productionShift";
 import { roboThicknessOf } from "@/lib/robo/thickness";
-import { sequenceNumbersById } from "@/lib/robo/slabSequence";
+import { registerSequenceById } from "@/lib/robo/slabSequenceDb";
 import { plainSlabNo } from "@/lib/robo/plantSlabs";
 import { readSlabPlantJourney } from "@/lib/robo/slabPlantJourney";
 import { journeyView } from "@/lib/robo/slabPlantJourneyRules";
-import { batchLabel, settingLabel, sequenceGroupKey } from "@/lib/robo/trial";
-import { canonBatchNo } from "@/lib/robo/batchNo";
+import { batchLabel, settingLabel } from "@/lib/robo/trial";
 import { PHOTO_META_SELECT } from "@/lib/robo/trialDb";
 
 export const dynamic = "force-dynamic";
@@ -66,34 +65,9 @@ export default async function SlabCompleteDetailsPage({ params }: { params: Prom
      authoritative production order — not the stored serialNumber, which was
      mistyped on old runs (see slabSequence.ts). Rank this slab among its batch's
      slabs; a slab with no batch has no in-batch position. */
-  let seqNo: number | null = null;
-  const trialKey = record.batchRecipe?.isTrial ? canonBatchNo(record.batchRecipe.batchNo) : "";
-  if (record.batchRecipeId && trialKey) {
-    // CR-003: a trial slab is numbered among its batch's trial slabs, as in Slab
-    // Records (sequenceGroupKey) — each has a setup of its own.
-    const trialMates = await prisma.roboProductionRecord.findMany({
-      where: { batchRecipe: { isTrial: true, batchNo: { not: null } } },
-      select: { id: true, slabNumber: true, createdAt: true, batchRecipeId: true, batchRecipe: { select: { batchNo: true } } },
-    });
-    const mine = sequenceGroupKey({ batchRecipeId: record.batchRecipeId, isTrial: true, batchKey: trialKey });
-    seqNo =
-      sequenceNumbersById(
-        trialMates
-          .filter((m) => sequenceGroupKey({ batchRecipeId: m.batchRecipeId, isTrial: true, batchKey: canonBatchNo(m.batchRecipe?.batchNo) || null }) === mine)
-          .map((m) => ({ id: m.id, slabNumber: m.slabNumber, createdAtMs: m.createdAt.getTime() })),
-        () => "batch",
-      ).get(record.id) ?? null;
-  } else if (record.batchRecipeId) {
-    const mates = await prisma.roboProductionRecord.findMany({
-      where: { batchRecipeId: record.batchRecipeId },
-      select: { id: true, slabNumber: true, createdAt: true },
-    });
-    seqNo =
-      sequenceNumbersById(
-        mates.map((m) => ({ id: m.id, slabNumber: m.slabNumber, createdAtMs: m.createdAt.getTime() })),
-        () => "batch",
-      ).get(record.id) ?? null;
-  }
+  // CR-005: among every slab of its batch number, regular and trial together —
+  // the same S.No. Slab Records and the Excel download show (slabSequenceDb).
+  const seqNo: number | null = (await registerSequenceById(prisma, [record])).get(record.id) ?? null;
 
   const setup = record.batchRecipe;
   /* Same gate the Edit setup tab uses, so this page cannot offer a button that

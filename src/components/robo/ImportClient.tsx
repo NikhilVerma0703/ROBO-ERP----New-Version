@@ -29,6 +29,8 @@ interface PreviewResult {
   failed: number;
   issues: string[];
   plantFill?: { batches: number; thicknesses: number; capped: boolean; asked: number };
+  /** CR-004: delays the import will recreate from the Remarks column. */
+  delays?: number;
   sample: {
     date: string; shiftNumber: number; slabNumber: string; designName: string; batchNo?: string; inTime: string; outTime: string;
     thickness?: number | null; filledBatch?: boolean; filledThickness?: boolean;
@@ -219,6 +221,11 @@ export function ImportClient() {
                   </p>
                 )}
               </>
+            )}
+            {(preview.delays ?? 0) > 0 && (
+              <p className="mt-3 text-xs text-gray-600">
+                {preview.delays} delay{preview.delays === 1 ? "" : "s"} will be recreated from the Remarks column.
+              </p>
             )}
             {preview.issues.length > 0 && (
               <ul className="mt-3 space-y-0.5">

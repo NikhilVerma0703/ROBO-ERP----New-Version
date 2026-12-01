@@ -178,6 +178,51 @@ export function setupIndex(existing: readonly KnownSetup[]): SetupIndex {
 }
 
 /**
+ * CR-004 (30 Nov 2026): what an imported slab stores of its OWN production
+ * date and thickness.
+ *
+ * The register prints each slab's date and thickness as the slab reads them:
+ * its own when it has one (a batch that ran past midnight, a batch that changed
+ * thickness partway), else its setup's. The import used to write neither on the
+ * slab — only on a setup it created, from that setup's first row — so a
+ * download imported back put every slab on its setup's day and thickness.
+ *
+ * Stored the way the entry form stores them: a value only where it differs from
+ * the setup's (the setup's date falls back to the shift's, as productionDateOf
+ * reads it), NULL where it is the same, so a later correction of the setup
+ * still reaches the slab. A slab with no setup keeps its thickness, since there
+ * is nothing else to read it from; its date is the shift's own.
+ */
+export function slabOwnValues(
+  row: { date: string; thickness: number | null },
+  setup: { date: string; thickness: number | null } | undefined,
+  shiftDate: string,
+): { productionDate: string | null; thickness: number | null } {
+  const setupDate = setup?.date || shiftDate;
+  const setupThickness = setup?.thickness ?? null;
+  return {
+    productionDate: row.date && row.date !== setupDate ? row.date : null,
+    thickness: row.thickness !== null && row.thickness !== setupThickness ? row.thickness : null,
+  };
+}
+
+/**
+ * CR-004: may a row join the setup its batch already has from an EARLIER day of
+ * this import? Yes when the row's own day differs from that setup's and the
+ * Production Setup sheet has nothing for the row's own day and design — the
+ * later slabs of a batch that ran past midnight. Our download lists a setup
+ * under its first day only, so those slabs used to get a setup of their own with
+ * no machines. A day the sheet does list is a setup of its own, as before.
+ */
+export function joinsEarlierRun(
+  run: { date: string } | undefined,
+  rowDate: string,
+  sheetEntriesForRowDay: number,
+): boolean {
+  return Boolean(run && run.date !== rowDate && sheetEntriesForRowDay === 0);
+}
+
+/**
  * The machine rows a new setup is created with: the Production Setup sheet's
  * entries for its date, shift and design, each on a machine the module knows.
  *

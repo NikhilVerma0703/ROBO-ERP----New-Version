@@ -26,11 +26,30 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
   if (refused) return refused;
   const { id } = await params;
 
+  const program = await prisma.roboProgram.findUnique({ where: { id }, select: { name: true } });
+  if (!program) return NextResponse.json({ error: "This program is no longer on the list." }, { status: 404 });
+
+  // The setups linked to the program by id (no screen writes that link)…
   const setups = await prisma.roboBatchRecipe.findMany({ where: { programId: id }, select: { id: true } });
   const setupIds = setups.map((s) => s.id);
 
-  const slabs = setupIds.length
-    ? await prisma.roboProductionRecord.count({ where: { batchRecipeId: { in: setupIds } } })
+  // …and, CR-004 (30 Nov 2026), the setups that NAME it. A setup records each
+  // robot's program as a name on its machine row (programName); the id link
+  // above is never written, so this guard used to find nothing and let a
+  // program with slabs behind it be deleted. Both count now.
+  const namedBy = await prisma.roboBatchRecipe.findMany({
+    where: {
+      OR: [
+        { entries: { some: { programName: { equals: program.name.trim(), mode: "insensitive" } } } },
+        { programName: { equals: program.name.trim(), mode: "insensitive" } },
+      ],
+    },
+    select: { id: true },
+  });
+  const usedBy = [...new Set([...setupIds, ...namedBy.map((s) => s.id)])];
+
+  const slabs = usedBy.length
+    ? await prisma.roboProductionRecord.count({ where: { batchRecipeId: { in: usedBy } } })
     : 0;
 
   if (slabs > 0) {

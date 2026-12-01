@@ -10,8 +10,12 @@ development and manual testing.
   `docs/EXTRACTION-REPORT.md`).
 - **Changes since extraction** are recorded in `docs/change-requests/CR-*.md`.
   So far: CR-001 (re-import keeps the machine setup of Shift B/C slabs),
-  CR-002 (a duplicate master-list name gets a clear message instead of an error)
-  and CR-003 (Robo Entry renamed Slab Entry, and the new Trial Slab Entry page).
+  CR-002 (a duplicate master-list name gets a clear message instead of an error),
+  CR-003 (Robo Entry renamed Slab Entry, and the new Trial Slab Entry page),
+  CR-004 (seven data fixes: import round trip, delay edits, setup dates, batch
+  split, master lists) and CR-005 (Trial Slab Entry works like Slab Entry, with
+  Edit setup / Close Batch / New trial setup, and one S.No. sequence per batch for
+  regular and trial slabs). CR-005 adds a migration: run `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
   Every request runs as one local admin user, so every control is visible.
 - **No Docker.** You need Node.js and a local PostgreSQL.
@@ -77,7 +81,7 @@ npm run dev
 | `npm run dev` | Start the app on http://localhost:3000 |
 | `npm run build` / `npm start` | Production build / run it |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | The Robo + attendance test suite (`node --test`, 778 tests) |
+| `npm test` | The Robo + attendance test suite (`node --test`, 806 tests) |
 | `npm run db:migrate -- --name <change>` | After editing `prisma/schema.prisma`: create and apply a migration |
 | `npx prisma migrate deploy` | Apply existing migrations to a fresh database |
 | `npm run db:seed` | Seed masters + attendance roster (safe to re-run; upserts only) |

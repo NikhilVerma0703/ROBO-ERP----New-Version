@@ -36,6 +36,12 @@ export interface ExportRecord extends ProductionRowInput {
   /** createdAt as epoch ms — the within-a-day order, so a batch's slabs stay in
    *  entry order and S.No. runs the way the register does. */
   createdAtMs: number;
+  /** CR-005: the slab's S.No. in its WHOLE batch — regular and trial slabs of
+   *  the batch number together, the number Slab Records shows (slabSequenceDb).
+   *  Printed when given, so a download of one day of a batch shows that day's
+   *  slabs at their places in the batch (51–56), not renumbered 1–6. Without it
+   *  the rows are numbered 1…N among themselves, as before. */
+  batchSeqNo?: number | null;
 }
 
 /** Chronological within any set: by the date the sheet PRINTS, then entry
@@ -61,7 +67,7 @@ function totalRow(label: string, count: number): ProductionRecordRow {
  */
 export function assembleContinuous(records: readonly ExportRecord[]): ProductionRecordRow[] {
   const rows: ProductionRecordRow[] = sequencedByBatch(records).map(({ slab, seqNo }) =>
-    productionRecordRow(slab, seqNo),
+    productionRecordRow(slab, slab.batchSeqNo ?? seqNo), // CR-005: the whole batch's S.No. when known
   );
   rows.push({});
   rows.push(totalRow("TOTAL", records.length));
@@ -97,7 +103,7 @@ export function assembleByBatch(records: readonly ExportRecord[]): ProductionRec
     // Number the group 1…N by slab-number order (slabSequence.ts), not by the
     // stored S.No. and not by row position — so a batch whose operator S.No. was
     // mistyped still reads a clean 1…N. The stored value is untouched.
-    sequencedByBatch(g.items).forEach(({ slab, seqNo }) => rows.push(productionRecordRow(slab, seqNo)));
+    sequencedByBatch(g.items).forEach(({ slab, seqNo }) => rows.push(productionRecordRow(slab, slab.batchSeqNo ?? seqNo))); // CR-005
     rows.push({}, {}); // 2 blank rows after the batch's records
     rows.push(totalRow("Total", g.items.length));
     if (gi < groupList.length - 1) rows.push({}, {}); // spacing before the next batch

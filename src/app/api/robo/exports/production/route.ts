@@ -11,6 +11,8 @@ import { assembleByBatch, assembleContinuous, type ExportRecord } from "@/lib/ro
 import { PRODUCTION_RECORD_COLUMNS, PRODUCTION_RECORD_WIDTHS } from "@/lib/robo/productionExport";
 import { styleRoboSheet } from "@/lib/robo/exportStyle";
 import { productionRowRole } from "@/lib/robo/exportRowRoles";
+import { registerSequenceById } from "@/lib/robo/slabSequenceDb";
+import { canonBatchNo } from "@/lib/robo/batchNo";
 import { roboGate, roboSlabExportGate } from "@/lib/rbac";
 
 const MACHINE_ORDER = ["Roycut-1", "Roymix", "Roycut-2", "Roycut-3"];
@@ -78,7 +80,12 @@ export async function GET(req: NextRequest) {
      does NOT touch the stored serialNumber, so preserving vs resetting S.No. is
      purely how it numbers the rows it shows. Remarks is resolved here because
      formatSlabRemarks pulls in enough of the app that node --test can't. */
+  // CR-005: each slab's S.No. in its WHOLE batch (regular and trial together),
+  // the number Slab Records shows — whatever part of the batch is downloaded.
+  // A slab with no batch number keeps the sheet's own 1…N, as before.
+  const seqById = await registerSequenceById(prisma, fetched);
   const exportRecords: ExportRecord[] = fetched.map((r) => ({
+    batchSeqNo:       canonBatchNo(r.batchRecipe?.batchNo) ? seqById.get(r.id) ?? null : null,
     serialNumber:     r.serialNumber,
     productionDate:   productionDateOf(r),
     designName:       r.batchRecipe?.designName ?? null,

@@ -4,10 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { currentUser, roboGate } from "@/lib/rbac";
 import { parseRegister, setupEntriesFor, setupTargetSlabs, soleSetupDesign } from "@/lib/robo/importRegister";
 import {
-  IMPORT_RUNNING, groupRowsByShift, importLogView, planRegisterImport, setupIndex, setupMachineEntries,
+  IMPORT_RUNNING, groupRowsByShift, importLogView, joinsEarlierRun, planRegisterImport, setupIndex, setupLookupKey,
+  setupMachineEntries, slabOwnValues,
 } from "@/lib/robo/registerImport";
 import { REGISTER_IMPORT_LOCK, importShift, recordedSlabNumbers } from "@/lib/robo/registerImportDb";
 import { fillRowsFromPlant } from "@/lib/robo/importPlantRead";
+import { delayCodeLookup, machineLookup, splitRemarkDelays, type RemarkDelay } from "@/lib/robo/remarkDelays";
 
 /* ROBO-7 (code review of 20 Oct 2026). A month's register is a few thousand
    slabs. The import used to make several sequential round trips per row with
@@ -122,15 +124,23 @@ export async function POST(req: Request) {
 
   const machines = await prisma.roboMachine.findMany({ select: { id: true, name: true } });
   const machineByName = new Map(machines.map(m => [m.name.toLowerCase(), m.id]));
+  const machineIdByStoredName = new Map(machines.map(m => [m.name, m.id]));
+
+  // CR-004: the delays a Remarks cell carries ("C1 Robo1 5m [10:00-10:05] · …",
+  // as our download writes them) become delay records again — see remarkDelays.ts.
+  const delayCodes = await prisma.roboDelayCode.findMany({ select: { id: true, code: true } });
+  const codeOf = delayCodeLookup(delayCodes);
+  const machineOf = machineLookup(machines);
 
   let imported = 0;
   let skipped = 0;
+  let delaysImported = 0;
   try {
     /* One transaction for the whole file (ROBO-7, ROBO-8): every shift, setup
        and slab it writes lands together or not at all, so a failure or a
        timeout part-way leaves nothing half-imported to clean up — import the
        file again. */
-    ({ imported, skipped } = await prisma.$transaction(async (tx) => {
+    ({ imported, skipped, delays: delaysImported } = await prisma.$transaction(async (tx) => {
       // ROBO-8: one import at a time. Taken first, so the slab numbers below
       // are read after any import before this one has committed. See
       // REGISTER_IMPORT_LOCK for why, and why "try".
@@ -149,6 +159,13 @@ export async function POST(req: Request) {
       // A single createMany would otherwise stamp them all alike.
       const stamp = Date.now();
       let written = 0;
+      let delaysWritten = 0;
+
+      // CR-004: each setup's own day and thickness, for the slabs that join it
+      // (slabOwnValues), and the setup each batch has so far in this import, for
+      // the later slabs of a batch that ran past midnight (joinsEarlierRun).
+      const setupFacts = new Map<string, { date: string; thickness: number | null }>();
+      const batchRuns = new Map<string, { id: string; date: string }>();
 
       // Grouped by production date + shift number
       for (const rows of groupRowsByShift(plan.toImport)) {
@@ -173,11 +190,13 @@ export async function POST(req: Request) {
 
         /* ── Production setups: one per batch number and design in this shift
            (ROBO-4), or per design for rows that name no batch — setupIndex ── */
-        const setups = setupIndex(await tx.roboBatchRecipe.findMany({
-          // CR-003: an imported row never joins a trial setup (each belongs to its one trial slab).
+        const shiftSetups = await tx.roboBatchRecipe.findMany({
+          // CR-003: an imported row never joins a trial setup (its slabs are entered on Trial Slab Entry).
           where: { shiftId: shift.id, isTrial: false },
-          select: { id: true, designName: true, batchNo: true },
-        }));
+          select: { id: true, designName: true, batchNo: true, productionDate: true, thickness: true },
+        });
+        const setups = setupIndex(shiftSetups);
+        for (const s of shiftSetups) setupFacts.set(s.id, { date: s.productionDate?.trim() || date, thickness: s.thickness });
 
         /* ── Slab records ── */
         const lastSerial = await tx.roboProductionRecord.findFirst({
@@ -188,6 +207,7 @@ export async function POST(req: Request) {
         let nextSerial = (lastSerial?.serialNumber ?? 0) + 1;
 
         const data: Prisma.RoboProductionRecordCreateManyInput[] = [];
+        const pendingDelays: { slabNumber: string; delays: RemarkDelay[] }[] = [];
         for (const row of rows) {
           // Resolve (or create) the setup this slab was produced under
           let batchRecipeId: string | null = null;
@@ -197,6 +217,14 @@ export async function POST(req: Request) {
             // A batch the plant filled in joins the setup of the same batch however it is spelt,
             // else the design's setup with no batch number, where the blank cell went before.
             if (!recipeId && filled.get(row.rowNumber)?.batch) recipeId = setups.findForFilled(row.batchNo, rowDesign);
+            // CR-004: a later-day slab of a batch that ran past midnight joins the
+            // setup the batch already has in this import (joinsEarlierRun).
+            const runKey = row.batchNo ? setupLookupKey(row.batchNo, rowDesign) : "";
+            if (!recipeId && runKey) {
+              const run = batchRuns.get(runKey);
+              const sheetRows = setupEntriesFor(parsed.setups, row.date, row.shiftNumber, rowDesign).length;
+              if (run && joinsEarlierRun(run, row.date, sheetRows)) recipeId = run.id;
+            }
             if (!recipeId) {
               const design = await tx.roboDesign.upsert({
                 where: { name: rowDesign.trim() },
@@ -241,9 +269,19 @@ export async function POST(req: Request) {
               });
               recipeId = created.id;
               setups.remember({ id: recipeId, designName: rowDesign.trim(), batchNo: row.batchNo || null });
+              setupFacts.set(recipeId, { date: row.date, thickness: row.thickness });
             }
             batchRecipeId = recipeId;
+            if (runKey && !batchRuns.has(runKey)) {
+              batchRuns.set(runKey, { id: recipeId, date: setupFacts.get(recipeId)?.date ?? row.date });
+            }
           }
+
+          // CR-004: the slab's own date and thickness where they differ from its
+          // setup's, and the delays its Remarks carried, split off the note.
+          const own = slabOwnValues(row, batchRecipeId ? setupFacts.get(batchRecipeId) : undefined, date);
+          const remark = splitRemarkDelays(row.remarks, codeOf, machineOf);
+          if (remark.delays.length > 0) pendingDelays.push({ slabNumber: row.slabNumber, delays: remark.delays });
 
           data.push({
             serialNumber:     row.serialNumber ?? nextSerial,
@@ -254,20 +292,54 @@ export async function POST(req: Request) {
             // — so a register exported from here and loaded back keeps its
             // shifts. Null otherwise, and the In Time answers instead.
             productionShift:  row.shiftCode,
+            productionDate:   own.productionDate,
+            thickness:        own.thickness,
             inTime:           row.inTime,
             outTime:          row.outTime,
             roymixBodyWeight: row.bodyWeight,
             roymixCycleTime:  row.cycleTime,
             status:           row.status,
-            remarks:          row.remarks,
+            remarks:          remark.remarks,
             createdAt:        new Date(stamp + written++),
           });
           if (!row.serialNumber) nextSerial++;
         }
         await tx.roboProductionRecord.createMany({ data });
+
+        // CR-004: the delays, on the slabs just written (one read for their ids,
+        // one createMany), each stamped a millisecond apart so they keep the
+        // order the Remarks cell gave them.
+        if (pendingDelays.length > 0) {
+          const saved = await tx.roboProductionRecord.findMany({
+            where: { shiftId: shift.id, slabNumber: { in: pendingDelays.map(p => p.slabNumber) } },
+            select: { id: true, slabNumber: true },
+          });
+          const idBySlab = new Map(saved.map(s => [s.slabNumber, s.id]));
+          const delayData: Prisma.RoboDelayLogCreateManyInput[] = [];
+          for (const p of pendingDelays) {
+            const productionRecordId = idBySlab.get(p.slabNumber);
+            if (!productionRecordId) continue;
+            for (const d of p.delays) {
+              delayData.push({
+                shiftId:         shift.id,
+                productionRecordId,
+                delayCodeId:     d.delayCodeId,
+                machineName:     d.machineName,
+                machineId:       d.machineNames.length ? machineIdByStoredName.get(d.machineNames[0]) ?? null : null,
+                durationMinutes: d.durationMinutes,
+                startTime:       d.startTime,
+                endTime:         d.endTime,
+                remarks:         d.remarks,
+                createdAt:       new Date(stamp + written++),
+              });
+            }
+          }
+          if (delayData.length > 0) await tx.roboDelayLog.createMany({ data: delayData });
+          delaysWritten += delayData.length;
+        }
       }
 
-      return { imported: plan.toImport.length, skipped: plan.skipped.length };
+      return { imported: plan.toImport.length, skipped: plan.skipped.length, delays: delaysWritten };
     }, { timeout: IMPORT_TX_TIMEOUT_MS, maxWait: 5_000 }));
   } catch (err) {
     const busy = err instanceof ImportBusyError;
@@ -289,10 +361,12 @@ export async function POST(req: Request) {
 
   const failed = parsed.issues.length;
   const status = imported === 0 ? "failed" : skipped + failed > 0 ? "partial" : "success";
+  // CR-004: the delays read back from the Remarks column, when there were any.
+  const delayNote = delaysImported > 0 ? ` ${delaysImported} delay(s) recreated from Remarks.` : "";
   const message =
-    status === "success"
+    (status === "success"
       ? `Imported ${imported} slab record(s).`
-      : `Imported ${imported}, skipped ${skipped} duplicate(s), ${failed} row(s) could not be read.`;
+      : `Imported ${imported}, skipped ${skipped} duplicate(s), ${failed} row(s) could not be read.`) + delayNote;
 
   const historyReady = await finishLog({
     status, totalRows: parsed.totalRows, imported, skipped, failed, message,

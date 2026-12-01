@@ -171,6 +171,58 @@ export async function attachPhotos(
   }
 }
 
+/**
+ * CR-005: a copy of a trial setup — its fields (with `override` on top), every
+ * robot's row with its Liquid / Powder settings, and copies of its reference
+ * photos — on the same shift and in the same open or closed state. Used when
+ * slabs that share a trial setup are to differ: the slabs that change move to
+ * the copy, and the setup the other slabs keep is not touched. Returns its id.
+ */
+export async function cloneTrialSetup(
+  tx: Prisma.TransactionClient,
+  sourceId: string,
+  override: { batchNo?: string | null; designName?: string; designId?: string | null; targetSlabs?: number | null },
+): Promise<string> {
+  const src = await tx.roboBatchRecipe.findUniqueOrThrow({ where: { id: sourceId }, include: { entries: true } });
+  const created = await tx.roboBatchRecipe.create({
+    data: {
+      shiftId: src.shiftId,
+      isTrial: true,
+      closedAt: src.closedAt,
+      productionDate: src.productionDate,
+      batchNo: override.batchNo !== undefined ? override.batchNo : src.batchNo,
+      designId: override.designId !== undefined ? override.designId : src.designId,
+      designName: override.designName !== undefined ? override.designName : src.designName,
+      programId: src.programId,
+      programName: src.programName,
+      targetSlabs: override.targetSlabs !== undefined ? override.targetSlabs : src.targetSlabs,
+      thickness: src.thickness,
+      notes: src.notes,
+      entries: {
+        create: src.entries.map((e) => ({
+          machineId: e.machineId, programName: e.programName, toolName: e.toolName, liquidName: e.liquidName,
+          powderName: e.powderName, rollerHeight: e.rollerHeight, targetCycleTime: e.targetCycleTime, notes: e.notes,
+          liquidSetting: e.liquidSetting, powderSetting: e.powderSetting,
+        })),
+      },
+    },
+    select: { id: true },
+  });
+  const photos = await tx.roboReferencePhoto.findMany({ where: { batchRecipeId: sourceId } });
+  for (const p of photos) {
+    await tx.roboReferencePhoto.create({
+      data: {
+        batchRecipeId: created.id, machineId: p.machineId, kind: p.kind,
+        originalData: p.originalData, originalType: p.originalType, originalName: p.originalName,
+        editedData: p.editedData, editedType: p.editedType,
+        edits: (p.edits ?? undefined) as Prisma.InputJsonValue | undefined,
+        notes: p.notes,
+      },
+    });
+  }
+  return created.id;
+}
+
 /** Photos uploaded but never saved with a setup, older than a day, are cleared. */
 export async function clearStalePhotos(): Promise<void> {
   await prisma.roboReferencePhoto.deleteMany({

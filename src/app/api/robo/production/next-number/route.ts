@@ -7,6 +7,7 @@ import {
   nextSlabNumber,
 } from "@/lib/robo/nextNumbers";
 import { lastEnteredRows } from "@/lib/robo/registerOrderDb";
+import { nextInBatch, regularNextSerial, slabsInBatchOf } from "@/lib/robo/slabSequenceDb";
 import { roboGate } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -63,12 +64,35 @@ export async function GET(req: Request) {
   if (refused) return refused;
   // CR-003: Trial Slab Entry asks with ?trial=1 and counts on from trial slabs;
   // the regular Slab Entry's answer is unchanged (regular slabs only).
-  const trial = new URL(req.url).searchParams.get("trial") === "1";
+  const sp = new URL(req.url).searchParams;
+  const trial = sp.get("trial") === "1";
   const recent = trial ? await lastEnteredRows(prisma, undefined, true) : await lastEnteredRows(prisma);
 
-  const serialNumber = nextSerialNumber(latestSerialNumber(recent.map((r) => r.serialNumber)));
-  const latest = latestNumericSlab(recent.map((r) => r.slabNumber));
+  let serialNumber = nextSerialNumber(latestSerialNumber(recent.map((r) => r.serialNumber)));
+  // CR-005: a trial slab's number counts on from the last slab entered on EITHER
+  // page — the line's physical sequence (see lastEnteredRows).
+  const numbersFrom = trial ? await lastEnteredRows(prisma, undefined, false, true) : recent;
+  const latest = latestNumericSlab(numbersFrom.map((r) => r.slabNumber));
   const slabNumber = latest ? await freeSlabNumber(latest) : "";
+
+  /* CR-005: one S.No. sequence per batch number, regular and trial together
+     (slabSequenceDb). Trial Slab Entry names its running setup and is offered
+     that setup's next place in its batch: 37 for the 37th slab of D-1506, 51
+     after its 50 regular slabs, 1 for a trial batch of its own. The regular
+     Slab Entry keeps its own rule and is only moved past trial slabs already
+     in its running batch (regularNextSerial). */
+  const setupId = sp.get("setupId");
+  if (trial && setupId) {
+    const setup = await prisma.roboBatchRecipe.findFirst({ where: { id: setupId, isTrial: true }, select: { id: true, batchNo: true } });
+    if (setup) serialNumber = nextInBatch((await slabsInBatchOf(prisma, setup)).length);
+  } else if (!trial) {
+    const running = await prisma.roboBatchRecipe.findFirst({
+      where: { isTrial: false, shift: { status: "ACTIVE" } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, batchNo: true },
+    });
+    if (running?.batchNo) serialNumber = regularNextSerial(serialNumber, await slabsInBatchOf(prisma, running));
+  }
 
   // Never cached anywhere between here and the form: this is the live end of
   // the register, and a stored copy is exactly how a refresh would show an

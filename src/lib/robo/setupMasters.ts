@@ -71,6 +71,49 @@ export function typedMasterNames(
 }
 
 /**
+ * CR-004 (30 Nov 2026): the entries of an EDITED setup with every name the
+ * setup already carried blanked out — what is left is what this edit typed new.
+ *
+ * A setup edit used to file every name on the setup into the master lists
+ * (registerTypedMasters), so a tool, liquid, powder or program deleted from
+ * Master Lists came straight back the next time any setup that still named it
+ * was saved, with nobody having typed it. Only a name the edit introduces is
+ * filed now; a name already on the setup is the setup's record of what ran, not
+ * a request to add it to a list. Compared trimmed, in any machine's row.
+ */
+export function entriesNewToSetup(
+  entries: readonly SetupEntryInput[],
+  stored: readonly { programName?: string | null; toolName?: string | null; liquidName?: string | null; powderName?: string | null }[],
+): SetupEntryInput[] {
+  const had = (pick: (s: (typeof stored)[number]) => string | null | undefined) =>
+    new Set(stored.map((s) => (pick(s) ?? "").trim()).filter(Boolean));
+  const programs = had((s) => s.programName);
+  const tools = had((s) => s.toolName);
+  const liquids = had((s) => s.liquidName);
+  const powders = had((s) => s.powderName);
+  const fresh = (name: string | undefined, known: Set<string>) =>
+    name && !known.has(name.trim()) ? name : undefined;
+  return entries.map((e) => ({
+    ...e,
+    programName: fresh(e.programName, programs),
+    toolName:    fresh(e.toolName, tools),
+    liquidName:  fresh(e.liquidName, liquids),
+    powderName:  fresh(e.powderName, powders),
+  }));
+}
+
+/**
+ * CR-004: does an edited setup keep the design it already has? When the name is
+ * unchanged (case and spaces aside) its design link stays as it is — even when
+ * that link is empty because the design was deleted from Master Lists, which
+ * used to bring the design straight back on the next save of the setup.
+ */
+export function keepsDesign(storedName: string | null | undefined, sentName: string | null | undefined): boolean {
+  const a = (storedName ?? "").trim().toLowerCase();
+  return a !== "" && a === (sentName ?? "").trim().toLowerCase();
+}
+
+/**
  * The per-machine rows, shaped for a Prisma nested create.
  *
  * Entries with no machineId are dropped rather than rejected: the row would

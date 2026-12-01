@@ -23,7 +23,78 @@
  *
  * `serialNumber` is left in the database untouched; it is simply no longer what
  * anyone is shown. Nothing here reads or writes it.
+ *
+ * ── ONE SEQUENCE PER BATCH NUMBER, REGULAR AND TRIAL TOGETHER (CR-005) ──────
+ * A batch is its batch NUMBER, however many setups carry it: a run split across
+ * shifts, and every trial setup of that batch. Slab Records numbered regular
+ * slabs per setup and trial slabs among trial slabs only, so a trial slab made
+ * as the 37th slab of D-1506 read "1", and six trial slabs made after the
+ * batch's 50 regular ones read 1–6. Now every slab of the batch is ranked
+ * together by slab number (registerGroupKey): the 37th reads 37, the six read
+ * 51–56, and a missing slab entered days later drops into its place. Slab
+ * Records, Complete Details, the next S.No. offered and the Excel download all
+ * use this one rule. A setup with no batch number is a group of its own.
  */
+import { canonBatchNo } from "./batchNo.ts";
+
+/**
+ * CR-005: the sequence a slab is numbered in — its batch number (canonical, so
+ * "D-1506" and "d1506" are one), regular and trial slabs together; a slab whose
+ * setup has no batch number is numbered within its setup; null for a slab with
+ * no setup (it has no in-batch position).
+ */
+export function registerGroupKey(batchRecipeId: string | null | undefined, batchNo: string | null | undefined): string | null {
+  const canon = canonBatchNo(batchNo);
+  if (canon) return `batch|${canon}`;
+  return batchRecipeId ? `setup|${batchRecipeId}` : null;
+}
+
+/** A shown slab, as the register order needs it. */
+export interface RegisterRow {
+  id: string;
+  group: string | null;
+  seqNo: number | null;
+  /** The production date it reads (productionDateOf), yyyy-mm-dd. */
+  readsOn: string;
+  createdAtMs: number;
+}
+
+/**
+ * CR-005: the order Slab Records lists slabs in — batch by batch, each batch in
+ * its register sequence (S.No. 1, 2, 3 …). It listed them newest-entered first,
+ * so a slab entered late (the missing S.No. 67 of a batch, typed in days after)
+ * sat at the top of the list instead of after S.No. 66.
+ *
+ * Batches come newest first, by the latest production date among their shown
+ * slabs (then the latest entry), so the batch being made is at the top and an
+ * old batch does not jump up because a missing slab was added to it. Inside a
+ * batch: S.No. ascending. A slab with no S.No. (no setup) comes after the
+ * numbered ones of its date, newest entered first.
+ */
+export function registerOrder<T extends RegisterRow>(rows: readonly T[]): T[] {
+  const groupOf = (r: T) => r.group ?? `alone|${r.id}`;
+  const rank = new Map<string, { date: string; at: number }>();
+  for (const r of rows) {
+    const g = groupOf(r);
+    const cur = rank.get(g);
+    if (!cur || r.readsOn > cur.date || (r.readsOn === cur.date && r.createdAtMs > cur.at)) {
+      rank.set(g, { date: r.readsOn, at: r.createdAtMs });
+    }
+  }
+  return [...rows].sort((a, b) => {
+    const ga = groupOf(a), gb = groupOf(b);
+    if (ga !== gb) {
+      const ra = rank.get(ga)!, rb = rank.get(gb)!;
+      if (ra.date !== rb.date) return ra.date < rb.date ? 1 : -1;
+      if (ra.at !== rb.at) return rb.at - ra.at;
+      return ga < gb ? -1 : 1;
+    }
+    if (a.seqNo != null && b.seqNo != null) return a.seqNo - b.seqNo;
+    if (a.seqNo != null) return -1;
+    if (b.seqNo != null) return 1;
+    return b.createdAtMs - a.createdAtMs;
+  });
+}
 
 /** A slab reduced to what the ordering needs. `slabNumber` is the plant's
  *  physical number (usually all digits); `createdAtMs`/`id` only ever break a

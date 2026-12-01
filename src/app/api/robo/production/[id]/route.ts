@@ -9,7 +9,8 @@ import { parseShiftCode } from "@/lib/robo/productionShift";
 import { roboThicknessKey } from "@/lib/robo/thickness";
 import { planDelayReconcile, type DelayPayloadItem } from "@/lib/robo/delayReconcile";
 import { resolveDesignId } from "@/lib/robo/setupMastersDb";
-import { resolveTargetBatch, isReparent, type BatchFields } from "@/lib/robo/batchSplit";
+import { resolveTargetBatch, isReparent, joinTargetId, type BatchFields } from "@/lib/robo/batchSplit";
+import { cloneTrialSetup } from "@/lib/robo/trialDb";
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const refused = await roboGate();
@@ -196,6 +197,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const newTargetSlabs: number | null = applyTargetSlabsForward
     ? (body.targetSlabs === null || body.targetSlabs === "" || Number.isNaN(Number(body.targetSlabs)) ? null : Number(body.targetSlabs))
     : null;
+  // CR-004: a run cannot be moved to a batch with no design — that made a setup
+  // named "", which no design filter, report or download can find.
+  if (applyDesignForward && !newDesignName) {
+    return NextResponse.json({ error: "Pick the design these slabs belong to." }, { status: 400 });
+  }
   // Design master resolved OUTSIDE the transaction — its own upsert — exactly as the
   // setup create does, and only when the design itself is being changed.
   const newDesignId = applyDesignForward && newDesignName ? await resolveDesignId(newDesignName) : null;
@@ -282,19 +288,30 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         });
 
         if (currentRecipe.isTrial) {
-          // CR-003: a trial setup belongs to this one trial slab, so a new Batch
-          // No. / Design / Target Slabs is written on that setup itself. Moving
-          // the slab to another setup would leave its own trial configuration
-          // (settings, reference photos) behind on an empty setup.
-          await tx.roboBatchRecipe.update({
-            where: { id: currentRecipe.id },
-            data: {
-              batchNo:     target.batchNo,
-              designName:  target.designName,
-              targetSlabs: target.targetSlabs,
-              ...(applyDesignForward ? { designId: newDesignId } : {}),
-            },
+          // CR-003: a new Batch No. / Design / Target Slabs on a trial slab is
+          // written on its own trial setup, so its settings and reference photos
+          // stay with it. CR-005: a trial setup can hold several trial slabs, so
+          // that is done in place only when the run (this slab and the ones after
+          // it on the setup) is the whole setup. Otherwise the run moves to a copy
+          // of the setup (cloneTrialSetup: settings and photos copied) carrying
+          // the new values, and the earlier slabs keep theirs untouched.
+          const trialSlabs = await tx.roboProductionRecord.findMany({
+            where: { batchRecipeId: currentRecipe.id },
+            select: { id: true, slabNumber: true, createdAt: true, batchRecipeId: true },
           });
+          const moveIds = forwardRunIds(trialSlabs, id, (s) => s.batchRecipeId ?? "");
+          const fields = {
+            batchNo:     target.batchNo,
+            designName:  target.designName,
+            targetSlabs: target.targetSlabs,
+            ...(applyDesignForward ? { designId: newDesignId } : {}),
+          };
+          if (moveIds.length >= trialSlabs.length) {
+            await tx.roboBatchRecipe.update({ where: { id: currentRecipe.id }, data: fields });
+          } else {
+            const copyId = await cloneTrialSetup(tx, currentRecipe.id, fields);
+            await tx.roboProductionRecord.updateMany({ where: { id: { in: moveIds } }, data: { batchRecipeId: copyId } });
+          }
         } else if (!isReparent(currentFields, target)) {
           // Same batch — only Target Slabs changed. That is an attribute of the whole
           // batch, so it is written on the recipe, no slabs move.
@@ -314,20 +331,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
           // Join an existing batch of that number+design in the same shift (never the
           // one we are splitting FROM), else create one from this batch's own setup.
-          const existing = await tx.roboBatchRecipe.findFirst({
+          // CR-004: the number matched by its canonical form ("d1404" is
+          // "D-1404"), as sameBatchIdentity compares it — see joinTargetId.
+          const candidates = await tx.roboBatchRecipe.findMany({
             where: {
               shiftId: currentRecipe.shiftId,
-              batchNo: target.batchNo,
               designName: { equals: target.designName, mode: "insensitive" },
               NOT: { id: currentRecipe.id },
               isTrial: false, // CR-003: a regular split never joins a trial setup
-
             },
-            select: { id: true },
+            orderBy: { createdAt: "asc" },
+            select: { id: true, batchNo: true, designName: true },
           });
+          const existingId = joinTargetId(candidates, target);
           let targetRecipeId: string;
-          if (existing) {
-            targetRecipeId = existing.id;
+          if (existingId) {
+            targetRecipeId = existingId;
           } else {
             const created = await tx.roboBatchRecipe.create({
               data: {

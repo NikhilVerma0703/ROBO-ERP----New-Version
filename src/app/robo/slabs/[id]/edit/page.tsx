@@ -195,6 +195,9 @@ export default async function EditRoboSlabPage({
                 date: setupDate(setup.productionDate, record.shift?.date),
                 today: plantDate(new Date()),
                 backHref,
+                // CR-005: so a setup several trial slabs share can be corrected for this slab only.
+                slabId: id,
+                slabNumber: record.slabNumber,
               }}
             />
           ) : (

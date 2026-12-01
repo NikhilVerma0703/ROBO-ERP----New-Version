@@ -384,7 +384,9 @@ test("ROBO-4: a new setup carries the sheet's batch number and is found by it", 
   assert.match(ROUTE, /let recipeId = setups\.find\(row\.batchNo, rowDesign\);/);
   assert.match(ROUTE, /batchNo: row\.batchNo \|\| null,/);
   assert.match(ROUTE, /setups\.remember\(\{ id: recipeId, designName: rowDesign\.trim\(\), batchNo: row\.batchNo \|\| null \}\);/);
-  assert.match(ROUTE, /select: \{ id: true, designName: true, batchNo: true \},/);
+  // CR-004: the shift's setups are read with their own date and thickness too,
+  // for what each imported slab stores of its own (slabOwnValues).
+  assert.match(ROUTE, /select: \{ id: true, designName: true, batchNo: true, productionDate: true, thickness: true \},/);
 });
 
 test("the records sheet is parsed by the pure module, and importRegister no longer carries its own copy", () => {

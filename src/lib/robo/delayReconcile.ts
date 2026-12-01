@@ -67,6 +67,31 @@ export function delayFieldsOf(d: DelayPayloadItem): DelayFields {
  * still kept, as it always was: clearing the code on screen is not removing
  * the row.
  */
+/**
+ * CR-004 (30 Nov 2026): a delay row on the form that holds something but has
+ * no code — the first one, or null.
+ *
+ * The form used to drop every row without a code on save, the empty trailing
+ * row and a half-filled one alike. On an existing delay that meant clearing its
+ * code (the ✕ beside it, there to pick another) and saving DELETED the delay,
+ * because the row's id never reached the server. Now such a row is refused with
+ * a sentence (uncodedDelayMessage): pick its code, or remove it on purpose with
+ * ✕ Remove. Only the empty new row is still left out silently.
+ */
+export function uncodedDelayRow<R extends {
+  id?: string; delayCodeId: string; startTime: string; endTime: string; remarks: string; machineNames: readonly string[];
+}>(rows: readonly R[]): R | null {
+  return rows.find((r) =>
+    !r.delayCodeId && Boolean(r.id || r.startTime || r.endTime || r.remarks.trim() || r.machineNames.length > 0),
+  ) ?? null;
+}
+
+/** The sentence the form shows for uncodedDelayRow's row. */
+export function uncodedDelayMessage(r: { startTime: string; endTime: string }): string {
+  const when = r.startTime && r.endTime ? ` (${r.startTime}–${r.endTime})` : r.startTime ? ` (from ${r.startTime})` : "";
+  return `A delay${when} has no delay code. Pick its code, or remove it with ✕ Remove.`;
+}
+
 export function planDelayReconcile(
   items: readonly DelayPayloadItem[],
   ownedIds: Iterable<string>,

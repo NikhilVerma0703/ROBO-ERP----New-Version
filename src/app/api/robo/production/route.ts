@@ -3,11 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { resolveBatchRecipeIds } from "@/lib/robo/batchFilter";
 import { latestSerialNumber, nextSerialNumber } from "@/lib/robo/nextNumbers";
 import { parseShiftCode } from "@/lib/robo/productionShift";
+import { ownProductionDate, productionDateOf } from "@/lib/robo/productionDate";
 import { lastEnteredRows } from "@/lib/robo/registerOrderDb";
 import { slabThicknessFromPlant } from "@/lib/robo/plantSlabThickness";
-import { sequenceNumbersById } from "@/lib/robo/slabSequence";
-import { canonBatchNo } from "@/lib/robo/batchNo";
-import { sequenceGroupKey } from "@/lib/robo/trial";
+import { registerGroupKey, registerOrder } from "@/lib/robo/slabSequence";
+import { registerSequenceById } from "@/lib/robo/slabSequenceDb";
 import { slabSearchWhere, slabListTake } from "@/lib/robo/slabSearch";
 import { SLAB_COMPLETED, SLAB_IN_PROCESSING } from "@/lib/robo/utils";
 import { roboGate } from "@/lib/rbac";
@@ -71,43 +71,31 @@ export async function GET(req: NextRequest) {
      every shown slab to its position — the same 1..N whether the list is the whole
      batch, one day of it, or a single searched slab. A slab with no batch has no
      in-batch position and shows "-". */
-  const batchIds = [...new Set(data.map((d) => d.batchRecipeId).filter((b): b is string => Boolean(b)))];
-  /* CR-003: a trial slab has a setup of its own, so its S.No. is counted among
-     ALL the trial slabs of its batch ("D-1506 (Trial Slab)" reads 1..11): every
-     trial setup carrying that batch number joins the read. Regular slabs are
-     read and numbered by their setup exactly as before. */
-  const trialKeys = [...new Set(data
-    .filter((d) => d.batchRecipe?.isTrial && canonBatchNo(d.batchRecipe.batchNo))
-    .map((d) => canonBatchNo(d.batchRecipe!.batchNo)))];
-  const trialSetupIds = trialKeys.length
-    ? (await prisma.roboBatchRecipe.findMany({ where: { isTrial: true, batchNo: { not: null } }, select: { id: true, batchNo: true } }))
-        .filter((r) => trialKeys.includes(canonBatchNo(r.batchNo)))
-        .map((r) => r.id)
-    : [];
-  const readIds = [...new Set([...batchIds, ...trialSetupIds])];
-  const batchSlabs = readIds.length
-    ? await prisma.roboProductionRecord.findMany({
-        where: { batchRecipeId: { in: readIds } },
-        select: { id: true, slabNumber: true, createdAt: true, batchRecipeId: true, batchRecipe: { select: { isTrial: true, batchNo: true } } },
-      })
-    : [];
-  const seqById = sequenceNumbersById(
-    batchSlabs.map((s) => ({
-      id: s.id, slabNumber: s.slabNumber, createdAtMs: s.createdAt.getTime(),
-      group: sequenceGroupKey({ batchRecipeId: s.batchRecipeId, isTrial: Boolean(s.batchRecipe?.isTrial), batchKey: canonBatchNo(s.batchRecipe?.batchNo) || null }) as string,
-    })),
-    (s) => s.group,
-  );
+  /* CR-005: one sequence per batch NUMBER, regular and trial slabs together
+     (registerGroupKey) — a trial slab made as the batch's 37th reads 37, and
+     trial slabs made after its 50 regular ones read 51, 52 … The whole batch is
+     read whatever the filter (slabSequenceDb). */
+  const seqById = await registerSequenceById(prisma, data);
 
-  const withSeq = data.map((d) => ({ ...d, seqNo: seqById.get(d.id) ?? null }));
+  /* CR-005: and listed in register order — batch by batch, each batch S.No. 1,
+     2, 3 … — not newest-entered first, so a missing slab entered late sits
+     after the one before it instead of at the top. The rows read are still the
+     same ones (`take` above picks them by entry time). */
+  const withSeq = registerOrder(data.map((d) => ({
+    ...d,
+    seqNo: seqById.get(d.id) ?? null,
+    group: registerGroupKey(d.batchRecipeId, d.batchRecipe?.batchNo),
+    readsOn: productionDateOf(d),
+    createdAtMs: d.createdAt.getTime(),
+  }))).map(({ group: _group, readsOn: _on, createdAtMs: _at, ...row }) => row);
   return NextResponse.json(withSeq);
 }
 
 /** Thrown inside the create transaction so the clash rolls the whole thing
  *  back; caught below and turned into the 409 the form expects. */
 class DuplicateSlabError extends Error {}
-/** CR-003: the trial setup already has its slab. */
-class TrialSetupUsedError extends Error {}
+/** CR-005: the trial setup belongs to a trial batch that was closed. */
+class TrialBatchClosedError extends Error {}
 
 /**
  * POST /api/robo/production — create a slab record.
@@ -145,20 +133,23 @@ export async function POST(req: Request) {
   // slab_number would make it airtight, and that is a Neon DDL change this
   // working copy cannot make safely (see CLAUDE.md on db push) — so the check
   // is written to be replaced by one, not to stand in for it forever.
-  // CR-003: a trial setup belongs to exactly one trial slab (each trial slab
-  // has its own setup). Read here, checked inside the transaction below.
+  // CR-005: a trial setup takes any number of trial slabs (it held exactly one
+  // under CR-003), but none once its trial batch has been closed (Close Batch).
   const trialSetup = body.batchRecipeId
-    ? await prisma.roboBatchRecipe.findUnique({ where: { id: String(body.batchRecipeId) }, select: { isTrial: true } })
+    ? await prisma.roboBatchRecipe.findUnique({ where: { id: String(body.batchRecipeId) }, select: { isTrial: true, productionDate: true, closedAt: true } })
     : null;
   const isTrial = Boolean(trialSetup?.isTrial);
+  // CR-004: the slab stores its own production date only where it differs from
+  // its setup's (else its shift's) — see ownProductionDate.
+  const slabShift = body.shiftId
+    ? await prisma.roboShift.findUnique({ where: { id: String(body.shiftId) }, select: { date: true } })
+    : null;
+  const ownDate = ownProductionDate(body.productionDate, trialSetup?.productionDate, slabShift?.date);
 
   const record = await prisma.$transaction(async (tx) => {
     const clash = await tx.roboProductionRecord.findFirst({ where: { slabNumber }, select: { id: true } });
     if (clash) throw new DuplicateSlabError();
-    if (isTrial) {
-      const used = await tx.roboProductionRecord.findFirst({ where: { batchRecipeId: String(body.batchRecipeId) }, select: { id: true } });
-      if (used) throw new TrialSetupUsedError();
-    }
+    if (isTrial && trialSetup?.closedAt) throw new TrialBatchClosedError();
 
     // The S.No. the form sent, when it sent a usable one. Number("") is 0 and
     // Number("x") is NaN; neither is a row number, so both fall through to the
@@ -202,7 +193,9 @@ export async function POST(req: Request) {
         // batch running past midnight has later slabs on a later day. Stored as
         // a real yyyy-mm-dd or NULL, never "" (the where-builders' invariant):
         // an untouched field falls back to the setup/shift exactly as before.
-        productionDate:   (typeof body.productionDate === "string" && body.productionDate.trim()) || null,
+        // CR-004: and the setup's own date, sent back, is NULL too, so a later
+        // correction of the setup's date reaches this slab.
+        productionDate:   ownDate,
         // The shift the operator picked: "A", "B", "C" or NULL, never anything
         // else and never "" — parseShiftCode is the only way in, so a reader
         // can trust the column. NULL means "not recorded", and every screen
@@ -236,13 +229,13 @@ export async function POST(req: Request) {
     return rec;
   }).catch((e: unknown) => {
     if (e instanceof DuplicateSlabError) return null;
-    if (e instanceof TrialSetupUsedError) return "trial-used" as const;
+    if (e instanceof TrialBatchClosedError) return "trial-closed" as const;
     throw e;
   });
 
-  if (record === "trial-used") {
+  if (record === "trial-closed") {
     return NextResponse.json(
-      { error: "This trial setup already has its slab. Save a new trial setup (Copy from previous record) for the next trial slab." },
+      { error: "This trial batch has been closed. Start a New trial setup for the next trial slab." },
       // 422, not 409: the form reads a 409 as "slab number taken" and clears it.
       { status: 422 },
     );

@@ -3,10 +3,12 @@
  * (CR-003, 20 Nov 2026).
  *
  * A trial slab is an ordinary production record whose setup is marked
- * `isTrial`. Each trial slab has its own setup (its own programs, liquids,
- * powders and reference photos), and it counts everywhere a regular slab does:
- * batch totals, Slab Records, reports, charts and downloads. What differs is
- * only how it is entered and how it is labelled — "D-1506 (Trial Slab)".
+ * `isTrial` (with its own programs, liquids, powders and reference photos), and
+ * it counts everywhere a regular slab does: batch totals, Slab Records, reports,
+ * charts and downloads. What differs is only how it is entered and how it is
+ * labelled — "D-1506 (Trial Slab)". CR-005 (30 Nov 2026): a trial setup takes
+ * any number of trial slabs, and a slab that needs its own configuration gets a
+ * setup of its own (New trial setup, or "this slab only" on Edit setup).
  *
  * Pure and import-free, so `node --test` can reach it.
  */
@@ -186,15 +188,30 @@ export function resolveTrialBatchNo(
 }
 
 /* ── S.No. ────────────────────────────────────────────────────────────────── */
+// CR-005 (30 Nov 2026): trial slabs are no longer numbered among trial slabs
+// only. Every slab of a batch number — regular and trial — is one sequence:
+// registerGroupKey in slabSequence.ts, read through slabSequenceDb.ts.
+
+/* ── Trial batches (CR-005) ───────────────────────────────────────────────── */
 
 /**
- * The group a slab's S.No. (1..N in slab-number order) is counted in. Regular
- * slabs: their setup, exactly as before. Trial slabs have a setup each, so
- * they are counted together per batch — "D-1506 (Trial Slab)" reads 1..11 —
- * and a trial with no batch number is a group of its own.
+ * CR-005: the open trial batch, as Trial Slab Entry runs it. A trial setup takes
+ * any number of trial slabs, like a regular setup. The OPEN trial setups of the
+ * running shift (closedAt null), oldest first, are the trial batch in progress:
+ * the newest is the one slabs are logged to, and "New trial setup" inside the
+ * batch adds another (for a slab that needs a different configuration).
+ *
+ * "Copy from previous record" is offered only inside an open batch, and copies
+ * from its running setup — never from a closed batch or another day's trials.
+ * Close Batch closes every open trial setup; the next New trial setup then
+ * starts blank, with nothing offered to copy.
  */
-export function sequenceGroupKey(slab: { batchRecipeId: string | null; isTrial: boolean; batchKey: string | null }): string | null {
-  if (!slab.batchRecipeId) return null;
-  if (slab.isTrial && slab.batchKey) return `trial|${slab.batchKey}`;
-  return slab.batchRecipeId;
+export function runningTrialSetup<T extends { closedAt?: string | Date | null }>(openSetups: readonly T[]): T | null {
+  const open = openSetups.filter((s) => !s.closedAt);
+  return open.length ? open[open.length - 1] : null;
+}
+
+/** CR-005: may "Copy from previous record" be offered on a NEW trial setup form? Only inside an open batch. */
+export function canCopyFromPrevious(running: unknown, editingExisting: boolean): boolean {
+  return Boolean(running) && !editingExisting;
 }

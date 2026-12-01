@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  NO_BATCH, TRIAL_SUFFIX, batchLabel, hasTrialSuffix, parseSetting, planPhotos, resolveTrialBatchNo, sequenceGroupKey,
+  NO_BATCH, TRIAL_SUFFIX, batchLabel, hasTrialSuffix, parseSetting, planPhotos, resolveTrialBatchNo,
   settingLabel, stripTrialSuffix, trialSetupProblem,
 } from "../src/lib/robo/trial.ts";
 import { batchNosMatch, canonBatchNo } from "../src/lib/robo/batchNo.ts";
@@ -102,14 +102,9 @@ test("a bare '1506' joins the one existing production batch it names; anything e
 });
 
 /* ── S.No. ──────────────────────────────────────────────────────────────── */
-
-test("trial slabs are numbered together per batch; regular slabs by their setup, as before", () => {
-  assert.equal(sequenceGroupKey({ batchRecipeId: "r1", isTrial: false, batchKey: "1506" }), "r1");
-  assert.equal(sequenceGroupKey({ batchRecipeId: "t1", isTrial: true, batchKey: "1506" }), "trial|1506");
-  assert.equal(sequenceGroupKey({ batchRecipeId: "t2", isTrial: true, batchKey: "1506" }), "trial|1506");
-  assert.equal(sequenceGroupKey({ batchRecipeId: "t3", isTrial: true, batchKey: null }), "t3", "a trial with no batch is its own group");
-  assert.equal(sequenceGroupKey({ batchRecipeId: null, isTrial: false, batchKey: null }), null);
-});
+// CR-005 (30 Nov 2026) replaced the CR-003 rule tested here (trial slabs
+// numbered among trial slabs, regular slabs by their setup) with one sequence
+// per batch number, regular and trial together: tests/cr005TrialWorkflow.test.ts.
 
 /* ── Navigation ─────────────────────────────────────────────────────────── */
 
@@ -150,13 +145,14 @@ test("Trial Slab Entry reads and writes through the trial routes", () => {
   assert.match(form, /"\/api\/robo\/trial\/setups\/latest"/, "Copy from previous record");
   assert.match(form, /<textarea value=\{slab\.remarks\}/, "a larger Remarks box");
   assert.match(form, /r\.batchRecipe\?\.batchNo\?\.trim\(\) \|\| NO_BATCH/, "Recent slabs' Batch No. reads -- when none");
-  assert.doesNotMatch(form, /onClick=\{closeBatch\}/, "no Close Batch: a trial setup is closed by its slab");
+  // CR-005: Trial Slab Entry now has Close Batch, like Slab Entry (tests/cr005TrialWorkflow.test.ts).
 });
 
-test("a trial setup takes one slab, and a slab number is still unique across both pages", () => {
+test("a slab number is still unique across both pages", () => {
+  // CR-005: "a trial setup takes one slab" is gone — a trial setup takes any
+  // number of trial slabs, and refuses them only once its batch is closed.
   const post = src("src/app/api/robo/production/route.ts");
-  assert.match(post, /if \(clash\) throw new DuplicateSlabError\(\);\n    if \(isTrial\) \{/);
-  assert.match(post, /throw new TrialSetupUsedError\(\)/);
+  assert.match(post, /if \(clash\) throw new DuplicateSlabError\(\);\n    if \(isTrial && trialSetup\?\.closedAt\) throw new TrialBatchClosedError\(\);/);
   assert.match(post, /status: 422/);
 });
 

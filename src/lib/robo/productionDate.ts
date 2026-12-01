@@ -69,6 +69,42 @@ export function productionDateOf(record: DatedRecord | null | undefined): string
   );
 }
 
+/**
+ * CR-004 (30 Nov 2026): the production date a NEW slab stores of its own.
+ *
+ * The entry forms fill the Production Date box with the setup's date and send
+ * it on every slab, so every slab used to store a copy of it — and a later
+ * correction of the setup's date (Edit setup) reached none of them. A slab now
+ * stores the date sent only where it DIFFERS from what it would read without it
+ * (its setup's date, else its shift's): the later slabs of a batch that ran past
+ * midnight, a date set by hand. The same date is NULL, so the slab follows its
+ * setup — which is what the model note on RoboProductionRecord.productionDate
+ * has always said the column is for. What every screen shows is unchanged.
+ */
+export function ownProductionDate(
+  sent: unknown,
+  setupDate: string | null | undefined,
+  shiftDate: string | null | undefined,
+): string | null {
+  const date = typeof sent === "string" ? sent.trim() : "";
+  if (!date) return null;
+  return date === (clean(setupDate) || clean(shiftDate)) ? null : date;
+}
+
+/**
+ * CR-004: which of a setup's slabs follow it when its production date is
+ * corrected from `before` to `after` — those whose stored date is the one the
+ * setup said before (`before`, i.e. the setup's old date, else its shift's).
+ * Slabs saved before this change stored a copy of the setup's date; they are
+ * released (set to NULL) so they read the corrected date, exactly as they read
+ * the old one. A slab dated otherwise (a later day past midnight) keeps its own.
+ * Null when the date did not change, or there is nothing to match.
+ */
+export function slabDateToRelease(before: string | null | undefined, after: string | null | undefined): string | null {
+  const b = clean(before);
+  return b && b !== clean(after) ? b : null;
+}
+
 /** The same rule for a setup row, which carries its own shift. */
 export function setupProductionDate(
   setup: (DatedSetup & { shift?: DatedShift | null }) | null | undefined,

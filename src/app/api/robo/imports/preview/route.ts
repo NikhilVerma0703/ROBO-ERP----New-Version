@@ -6,6 +6,7 @@ import { recordedSlabNumbers } from "@/lib/robo/registerImportDb";
 import { roboGate } from "@/lib/rbac";
 import { fillRowsFromPlant } from "@/lib/robo/importPlantRead";
 import { countFilled } from "@/lib/robo/importPlantFill";
+import { delayCodeLookup, machineLookup, splitRemarkDelays } from "@/lib/robo/remarkDelays";
 
 /** POST /api/robo/imports/preview — parse and validate a register without writing anything. */
 export async function POST(req: Request) {
@@ -56,6 +57,16 @@ export async function POST(req: Request) {
   const willSkip = plan.skipped.length;
   const duplicates = plan.skipped.slice(0, 10).map(skipMessage);
 
+  // CR-004: the delays the import will recreate from the Remarks column — read
+  // the same way the import reads them (remarkDelays.ts).
+  const [delayCodes, machines] = await Promise.all([
+    prisma.roboDelayCode.findMany({ select: { id: true, code: true } }),
+    prisma.roboMachine.findMany({ select: { name: true } }),
+  ]);
+  const codeOf = delayCodeLookup(delayCodes);
+  const machineOf = machineLookup(machines);
+  const delays = plan.toImport.reduce((n, r) => n + splitRemarkDelays(r.remarks, codeOf, machineOf).delays.length, 0);
+
   return NextResponse.json({
     fileName: file.name,
     fatal: null,
@@ -68,6 +79,7 @@ export async function POST(req: Request) {
     failed: parsed.issues.length,
     issues: [...parsed.issues.slice(0, 10).map(i => `Row ${i.rowNumber}: ${i.message}`), ...duplicates].slice(0, 12),
     plantFill: { batches: filledCounts.batches, thicknesses: filledCounts.thicknesses, capped: fill.capped, asked: fill.asked },
+    delays,
     sample: rows.slice(0, 5).map(r => ({
       date: r.date, shiftNumber: r.shiftNumber, slabNumber: r.slabNumber,
       designName: r.designName || "-", batchNo: r.batchNo || "-", inTime: r.inTime || "-", outTime: r.outTime || "-",

@@ -2,9 +2,15 @@
 // TRIAL SLAB ENTRY (CR-003, 20 Nov 2026) — a copy of RoboEntryForm (the Slab
 // Entry page), kept as a separate file so the regular Slab Entry stays exactly
 // as it was. Same flow: Batch setup, then Slab entry, then Recent slabs. What
-// differs, all marked "CR-003" below:
-//   * every trial slab has its OWN batch setup — once its slab is saved the
-//     page opens a fresh setup, with "Copy from previous record";
+// differs, all marked "CR-003" / "CR-005" below:
+//   * CR-005 (30 Nov 2026): a trial batch runs like a regular one — its setup
+//     takes any number of trial slabs, with Edit setup, Close Batch (saved:
+//     closed batches stay closed) and New trial setup. A slab that needs a
+//     different configuration gets a New trial setup inside the open batch,
+//     where "Copy from previous record" is offered; after Close Batch the next
+//     setup starts blank. (Under CR-003 every trial slab had its own setup.)
+//     The S.No. offered is the slab's place in its batch, regular and trial
+//     slabs together — what Slab Records and the download show;
 //   * Liquid and Powder each carry a Setting (Normal / Define), a hand-typed
 //     Name and, for Define, a required reference photo (camera or gallery,
 //     with the crop / annotate editor) — in the same cells as before;
@@ -39,7 +45,7 @@ import { useFieldAdvance } from "../useFieldAdvance";
 import { TimeInput } from "../TimeInput";
 import { TrialConsumableField, type PhotoRef } from "./TrialConsumableField";
 import {
-  NO_BATCH, SETTING_NORMAL, parseSetting, trialSetupProblem, type ConsumableSetting, type PhotoKind,
+  NO_BATCH, SETTING_NORMAL, canCopyFromPrevious, parseSetting, runningTrialSetup, trialSetupProblem, type ConsumableSetting, type PhotoKind,
 } from "@/lib/robo/trial";
 import { isValidTime } from "@/lib/robo/time";
 import { CATEGORY_META, CATEGORY_ORDER, guessCategory, defaultRobotSpecific } from "@/lib/robo/delayCategories";
@@ -50,6 +56,7 @@ import { productionDateOf } from "@/lib/robo/productionDate";
 import { SHIFT_WINDOWS, productionShiftOf, shiftFromTime } from "@/lib/robo/productionShift";
 import { roboThicknessOf } from "@/lib/robo/thickness";
 import { splitMachineNames, joinMachineNames, firstMachineName } from "@/lib/robo/delayMachines";
+import { uncodedDelayMessage, uncodedDelayRow } from "@/lib/robo/delayReconcile";
 import { SLAB_IN_PROCESSING, formatSlabRemarks, slabStatusClass, slabStatusLabel, machineLabel } from "@/lib/robo/utils";
 import { PlantSlabList, usePlantSlabs } from "../PlantSlabList";
 import { PlantBatchPicker } from "../PlantBatchPicker";
@@ -79,7 +86,7 @@ interface BatchEntry {
 }
 /** CR-003: a stored reference photo, as the trial routes describe it. */
 interface PhotoMetaLite { id: string; machineId: string | null; kind: string | null; hasEdited: boolean; notes: string | null; edits: unknown }
-interface BatchRecipe { id: string; productionDate: string | null; batchNo: string | null; designName: string; thickness: number | null; targetSlabs: number | null; notes: string | null; entries: BatchEntry[]; photos?: PhotoMetaLite[] }
+interface BatchRecipe { id: string; productionDate: string | null; batchNo: string | null; designName: string; thickness: number | null; targetSlabs: number | null; notes: string | null; entries: BatchEntry[]; photos?: PhotoMetaLite[]; /** CR-005: trial slabs on it (trial/active) */ slabCount?: number; /** CR-005 */ closedAt?: string | null }
 interface ProdRecord {
   id: string; serialNumber: number | null; slabNumber: string;
   /** Which batch setup this slab was logged against — so Close Batch can count
@@ -452,6 +459,10 @@ export interface SetupEditContext {
   today: string;
   /** Where Cancel and a saved correction go back to. */
   backHref: string;
+  /** CR-005: the slab the Edit setup screen was opened from — so a setup shared
+   *  by several trial slabs can be corrected for this slab only. */
+  slabId?: string;
+  slabNumber?: string;
 }
 
 export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
@@ -503,10 +514,13 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
 
   // ---- batch setup ----
   const [batchOpen, setBatchOpen] = useState(false);
-  // "Close Batch" (Robo Entry): drop the running batch to none for this session
-  // without touching the record. Cleared when the next batch is saved; a refresh
-  // clears it too, which is the accepted trade-off for a no-DB-change close.
-  const [batchClosed, setBatchClosed] = useState(false);
+  // CR-005: "Close Batch" here is saved (POST /api/robo/trial/close), so a closed
+  // trial batch stays closed after a refresh — see closeBatch. No session flag.
+  const [closingBatch, setClosingBatch] = useState(false);
+  /** CR-005: on the Edit setup screen of a setup several trial slabs share —
+   *  correct it for the slab it was opened from only (it gets a setup of its
+   *  own), rather than for every slab on it. On by default there. */
+  const [onlyThisSlab, setOnlyThisSlab] = useState(Boolean(setupEdit && setupEdit.slabCount > 1 && setupEdit.slabId));
   const [batchError, setBatchError] = useState("");
   const [batchSaving, setBatchSaving] = useState(false);
   const [batch, setBatch] = useState({ productionDate: localDate(), batchNo: "", designName: "", targetSlabs: "", thickness: "", notes: "" });
@@ -704,12 +718,11 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const latestBatch = shift?.batchRecipes?.[shift.batchRecipes.length - 1] ?? null;
-  // The batch currently being logged to. "Close Batch" sets batchClosed, which
-  // drops this to null so the page reads "No batch running" and the slab form
-  // stops accepting entries — the batch record itself is untouched. The next
-  // New batch (its save) clears batchClosed; so does a refresh, by design.
-  const runningBatch = batchClosed ? null : latestBatch;
+  // CR-005: the setup slabs are logged to — the newest OPEN trial setup of the
+  // running shift (/api/robo/trial/active lists the open ones; runningTrialSetup).
+  // Close Batch closes them all, so this is null until the next New trial setup.
+  const latestBatch = runningTrialSetup(shift?.batchRecipes ?? []);
+  const runningBatch = latestBatch;
   const records = shift?.productionRecords ?? [];
   /* The running batch's slabs as the plant has them, less those already
      entered (lib/robo/plantSlabs). An offer for NEW slabs on the entry screen
@@ -820,20 +833,25 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
   };
   /**
    * CR-003: "Copy from previous record" — fill this trial's setup with the
-   * complete setup of the most recently entered trial slab: batch, design,
-   * thickness, target, notes, every robot's program, tool, liquid and powder
-   * (settings and names) and the reference photos. Everything stays editable.
-   * Nothing is written until Save: the photos are then COPIED onto the new
-   * setup (an edited copy is a new photo), so the previous trial keeps its
-   * own setup exactly as it was. The production date is left as it is on the
-   * form (today's), because a new trial is produced now.
+   * complete previous setup: batch, design, thickness, target, notes, every
+   * robot's program, tool, liquid and powder (settings and names) and the
+   * reference photos. Everything stays editable. Nothing is written until Save:
+   * the photos are then COPIED onto the new setup (an edited copy is a new
+   * photo), so the previous setup is kept exactly as it was. The production
+   * date is left as it is on the form (today's), because a new trial is
+   * produced now.
+   *
+   * CR-005: only ever on request, and only inside the trial batch in progress:
+   * it copies the batch's RUNNING setup (/api/robo/trial/setups/latest), and the
+   * button is offered only while a batch is open (canCopyFromPrevious) — never
+   * from a closed batch, or another day's trials.
    */
   const copyFromPrevious = async () => {
     setBatchError("");
     setCopying(true);
     try {
-      const prev = await getJson<{ slabNumber: string; setup: BatchRecipe } | null>("/api/robo/trial/setups/latest", null);
-      if (!prev) { setBatchError("There is no previous trial slab to copy from yet."); return; }
+      const prev = await getJson<{ slabNumber: string | null; setup: BatchRecipe } | null>("/api/robo/trial/setups/latest", null);
+      if (!prev) { setBatchError("No trial batch is running, so there is no previous setup to copy from."); return; }
       const s = prev.setup;
       const e: Record<string, MachineEntry> = {}, a: Record<string, boolean> = {};
       for (const m of machines) {
@@ -863,7 +881,7 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
         notes: s.notes ?? "",
       }));
       setPhotos(photosFrom(s.photos ?? []));
-      setCopiedFrom(prev.slabNumber);
+      setCopiedFrom(prev.slabNumber ? `trial slab ${prev.slabNumber}` : "the running trial setup");
     } finally {
       setCopying(false);
     }
@@ -883,32 +901,41 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
     setBatchOpen(false);
   };
   /**
-   * "Close Batch" — end the running batch for this session. No DB write: the
-   * batch record and every slab on it are left exactly as they are; the entry
-   * page simply drops to "No batch running" so nothing more is logged to it
-   * until the operator starts the next run with New batch. A page refresh clears
-   * this (the batch is still the shift's most recent), the trade-off for keeping
-   * the action free of any database change.
+   * "Close Batch" — end the trial batch in progress (CR-005). Unlike Slab
+   * Entry's, it is saved (POST /api/robo/trial/close): every open trial setup is
+   * stamped closed, so the page drops to "No trial batch running", nothing more
+   * is logged to them, and Copy from previous record is not offered from them
+   * again — after a refresh too. The setups and slabs are otherwise left exactly
+   * as they are; the next trial batch starts with New trial setup, blank.
    *
    * Slabs still In-Processing don't block the close — they stay fully editable in
    * Slabs Records, exactly as a closed shift already allows — but the operator is
    * warned first, because closing mid-slab is more often a mis-tap than a choice.
    */
-  const closeBatch = () => {
+  const closeBatch = async () => {
     if (!latestBatch) return;
+    const openIds = new Set((shift?.batchRecipes ?? []).map((b) => b.id));
     const openSlabs = (shift?.productionRecords ?? []).filter(
-      (r) => r.batchRecipeId === latestBatch.id && r.status === SLAB_IN_PROCESSING,
+      (r) => r.batchRecipeId && openIds.has(r.batchRecipeId) && r.status === SLAB_IN_PROCESSING,
     ).length;
-    const name = latestBatch.designName?.trim() || latestBatch.batchNo?.trim() || "this batch";
+    const name = latestBatch.designName?.trim() || latestBatch.batchNo?.trim() || "this trial batch";
     const message =
       openSlabs > 0
-        ? `${openSlabs} slab${openSlabs > 1 ? "s" : ""} in ${name} ${openSlabs > 1 ? "are" : "is"} still In-Processing (no Out time). They stay editable in Slabs Records. Close the batch anyway?`
-        : `Close ${name}? You’ll start the next run with New batch. Nothing is deleted — the batch and its slabs stay in the records.`;
+        ? `${openSlabs} trial slab${openSlabs > 1 ? "s" : ""} in ${name} ${openSlabs > 1 ? "are" : "is"} still In-Processing (no Out time). They stay editable in Slabs Records. Close the trial batch anyway?`
+        : `Close ${name}? You’ll start the next trial batch with New trial setup. Nothing is deleted — the setups and their slabs stay in the records.`;
     if (!confirm(message)) return;
     setBatchError("");
-    setEditingBatchId(null);
-    setBatchOpen(false);
-    setBatchClosed(true);
+    setClosingBatch(true);
+    try {
+      const res = await fetch("/api/robo/trial/close", { method: "POST" }).catch(() => null);
+      if (!res?.ok) { setBatchError("The trial batch could not be closed — try again."); return; }
+      setEditingBatchId(null);
+      setBatchOpen(false);
+      await refetchShift();
+      say(`Trial batch closed — ${name}. Start the next one with New trial setup.`);
+    } finally {
+      setClosingBatch(false);
+    }
   };
 
   /**
@@ -1034,8 +1061,13 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
     if (loading || editingId || isSetupEdit) return;
     let ignore = false;
     (async () => {
+      // CR-005: the S.No. is the running setup's next place in its batch —
+      // regular and trial slabs of the batch number together, as Slab Records
+      // will show it (37 for the batch's 37th slab; 1 for a trial batch of its
+      // own) — and the slab number counts on from the last slab entered on
+      // either page.
       const next = await getJson<{ serialNumber: number | null; slabNumber: string }>(
-        "/api/robo/production/next-number?trial=1", // CR-003: counted on from trial slabs
+        "/api/robo/production/next-number?trial=1" + (runningBatch ? `&setupId=${encodeURIComponent(runningBatch.id)}` : ""),
         { serialNumber: null, slabNumber: "" },
       );
       if (ignore || next.serialNumber == null) return;
@@ -1052,7 +1084,7 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
     })();
     return () => { ignore = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, shift?.id, registerVersion, editingId]);
+  }, [loading, shift?.id, registerVersion, editingId, runningBatch?.id]); // CR-005: a new running setup asks again
 
   /* The setup driving this slab: when editing, the record's OWN batch setup —
      not the shift's latest. A slab logged under the morning's design must keep
@@ -1289,6 +1321,9 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
             .filter((kind) => kind === "LIQUID" || m.name !== "Roymix")
             .map((kind) => ({ machineId: m.id, kind, photoId: photos[photoKey(m.id, kind)]?.id ?? "" }))
             .filter((p) => p.photoId)),
+          // CR-005: from Slab Records, a setup several trial slabs share can be
+          // corrected for the one slab only — it is given a setup of its own.
+          ...(isSetupEdit && onlyThisSlab && setupEdit!.slabId ? { onlySlabId: setupEdit!.slabId } : {}),
         }),
       });
       if (!res.ok) {
@@ -1308,12 +1343,11 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
       await refetchShift();
       setEditingBatchId(null);
       setBatchOpen(false);
-      // The newly saved batch is now the running one — clear any Close Batch
-      // state from before it so the page shows it as running, not closed.
-      setBatchClosed(false);
+      // CR-005: the setup just saved is the running one (the newest open trial
+      // setup), and it takes as many trial slabs as are entered against it.
       say(isEdit
         ? `Trial setup updated — ${batch.designName.trim()}.`
-        : `Trial setup saved — ${batch.designName.trim()}. Enter its trial slab below.`);
+        : `Trial setup saved — ${batch.designName.trim()}. Enter its trial slabs below.`);
     } catch {
       setBatchError(editingBatchId ? "Failed to save the setup — try again." : "Failed to save the batch — try again.");
     } finally {
@@ -1421,9 +1455,12 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
     setSlabSaving(true);
     // Validate every delay row, then build the payload the server reconciles
     // against. A row's machine set applies only when its code is robot-specific;
-    // its duration is derived from the (editable) times. A row with no code is an
-    // empty one the operator never filled — dropped, so it neither blocks the
-    // save nor is stored blank.
+    // its duration is derived from the (editable) times. The empty row the form
+    // keeps at the bottom has no code and is left out. CR-004: any other row with
+    // no code — a half-filled one, or an existing delay whose code was cleared —
+    // is refused, not dropped: dropping an existing one deleted that delay.
+    const uncoded = uncodedDelayRow(delayRows);
+    if (uncoded) { setSlabError(uncodedDelayMessage(uncoded)); setSlabSaving(false); return; }
     for (const r of delayRows) {
       if (!r.delayCodeId) continue;
       const code = delayCodes.find((c) => c.id === r.delayCodeId);
@@ -1533,8 +1570,14 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
         // effect ask for a fresh one, rather than leaving the operator holding
         // a number they have just been told is taken with no way forward but a
         // reload.
-        setSlab((p) => ({ ...p, slabNumber: "" }));
-        setRegisterVersion((v) => v + 1);
+        // CR-004: only for a NEW slab. When an existing slab is being
+        // corrected, the number in the box is the operator's correction:
+        // clearing it lost what they typed and nothing re-suggested one, so it
+        // stays for them to change.
+        if (!editingId) {
+          setSlab((p) => ({ ...p, slabNumber: "" }));
+          setRegisterVersion((v) => v + 1);
+        }
       }
       setSlabError(d.error || (editingId ? "Failed to update the slab." : "Failed to save the slab."));
       setSlabSaving(false);
@@ -1632,18 +1675,14 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
         })();
       }
     }
-    const after = await refetchShift();
-    // CR-003: a trial setup belongs to the one trial slab just saved, so the
-    // next trial slab starts from a fresh setup — offered with "Copy from
-    // previous record". (An edit changes nothing here.)
-    if (!wasEdit && !(after?.batchRecipes?.length)) {
-      setEditingBatchId(null);
-      seedBlankBatch();
-      setBatchOpen(true);
-    }
+    // CR-005: the next trial slab goes on the same running setup, as on Slab
+    // Entry. (Under CR-003 every trial slab forced a fresh setup.) A slab that
+    // needs a different configuration gets one with New trial setup; Close
+    // Batch ends the trial batch.
+    await refetchShift();
     say(wasEdit
       ? `Trial slab ${saved} updated${finished ? " and completed" : ""}.`
-      : `Trial slab ${saved} saved${finished ? "" : " as In-Processing — finish it from the table below"}. For the next trial slab, save its own setup (Copy from previous record).`);
+      : `Trial slab ${saved} saved${finished ? "" : " as In-Processing — finish it from the table below"}. Enter the next trial slab, or use New trial setup for a different configuration.`);
   };
 
   if (loading) return <Empty>Loading robo line…</Empty>;
@@ -1707,8 +1746,9 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
         <Card className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {runningBatch ? (
             <>
-              {/* CR-003: a trial setup waits for its one trial slab. */}
-              <Badge tone="green">Trial setup ready</Badge>
+              {/* CR-005: a trial batch runs like a regular one — any number of
+                  trial slabs on its running setup. */}
+              <Badge tone="green">Trial batch running</Badge>
               {/* The design, and nothing else. The machine chain, the thickness
                   and the running slab count were a status line the operator
                   reads past — all three are on the setup card or the table
@@ -1717,6 +1757,12 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
               <span className="flex min-w-0 items-center gap-2 text-sm text-gray-600">
                 <span className="font-medium text-gray-900">{runningBatch.designName}</span>
                 <span className="text-gray-400">Batch {runningBatch.batchNo?.trim() || NO_BATCH}</span>
+                {/* CR-005: how far the running setup has got, and whether the
+                    batch already holds more than one setup. */}
+                <span className="text-gray-400">
+                  {runningBatch.slabCount ?? 0} trial slab{(runningBatch.slabCount ?? 0) === 1 ? "" : "s"}
+                  {(shift?.batchRecipes?.length ?? 0) > 1 ? ` · setup ${shift!.batchRecipes.length} of this batch` : ""}
+                </span>
               </span>
               {/* Three distinct acts. "Edit setup" corrects the run in progress;
                   "Close Batch" ends it for this session so nothing more is logged
@@ -1731,9 +1777,16 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
                   </button>
                 ) : (
                   <>
-                    {/* CR-003: no Close Batch — a trial setup is closed by saving
-                        its one slab. */}
+                    {/* CR-005: the same three acts as Slab Entry. "Edit setup"
+                        corrects the running setup; "Close Batch" ends the trial
+                        batch (saved, see closeBatch); "New trial setup" starts
+                        another setup — inside the batch for a slab that needs a
+                        different configuration (Copy from previous record is
+                        offered), or a new batch after Close Batch. */}
                     <button type="button" className={btnGhost} onClick={startEditBatch}>Edit setup</button>
+                    <button type="button" className={btnGhost} onClick={closeBatch} disabled={closingBatch}>
+                      {closingBatch ? "Closing…" : "Close Batch"}
+                    </button>
                     <button type="button" className={btnGhost} onClick={startNewBatch}>New trial setup</button>
                   </>
                 )}
@@ -1741,9 +1794,9 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
             </>
           ) : (
             <>
-              <Badge tone="amber">No trial setup</Badge>
+              <Badge tone="amber">No trial batch running</Badge>
               <span className="text-sm text-gray-500">
-                Each trial slab has its own batch setup — save it below, then enter the trial slab.
+                Save a trial batch setup below, then enter its trial slabs.
               </span>
               {/* After Close Batch the setup form is collapsed and the shift
                   already has batches, so it will not reopen on its own — offer
@@ -1764,8 +1817,9 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-gray-900">{editingBatchId ? "Edit trial batch setup" : "Trial batch setup"}</h2>
             <div className="flex items-center gap-3">
-              {/* CR-003: start this trial's setup from the previous trial slab's. */}
-              {!editingBatchId && !isSetupEdit && (
+              {/* CR-003: start this setup from the previous one. CR-005: only
+                  inside an open trial batch, never across a closed one. */}
+              {!isSetupEdit && canCopyFromPrevious(runningBatch, Boolean(editingBatchId)) && (
                 <button type="button" onClick={copyFromPrevious} disabled={copying}
                   className="rounded-lg border border-brand/40 bg-brand/5 px-3 py-1.5 text-xs font-semibold text-brand transition hover:bg-brand/10 disabled:opacity-60">
                   {copying ? "Copying…" : "⧉ Copy from previous record"}
@@ -1776,8 +1830,8 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
           </div>
           {copiedFrom && !editingBatchId && (
             <div className="mb-4 rounded-xl border border-brand/20 bg-brand/5 px-4 py-3 text-sm text-gray-700">
-              Copied from trial slab <span className="font-semibold">{copiedFrom}</span>. Change anything you need before saving —
-              the previous trial slab&rsquo;s own setup is not changed.
+              Copied from <span className="font-semibold">{copiedFrom}</span>. Change anything you need before saving —
+              the previous setup is not changed; this one is saved as a new setup of the batch.
             </div>
           )}
           {isSetupEdit ? (
@@ -1791,9 +1845,26 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
                 Correcting the setup this slab was logged against.{" "}
                 {setupEdit!.slabCount === 1
                   ? "It is this slab's own setup, and no other slab uses it."
-                  : <>It is shared by <span className="font-semibold">{setupEdit!.slabCount} slabs</span> — every one of them will read the corrected design, thickness and machines.</>}{" "}
+                  : onlyThisSlab
+                    ? <>It is shared by <span className="font-semibold">{setupEdit!.slabCount} trial slabs</span>. The correction applies to slab <span className="font-semibold">{setupEdit!.slabNumber}</span> only: it is given a setup of its own, and the other slabs keep theirs unchanged.</>
+                    : <>It is shared by <span className="font-semibold">{setupEdit!.slabCount} trial slabs</span> — every one of them will read the corrected design, thickness, machines, settings and photos.</>}{" "}
                 Unticking a robot restates which machines the run used, so those slabs&rsquo; In/Out labels follow. The
                 slabs themselves — their numbers, times and remarks — are not touched.
+                {/* CR-005: a trial setup can hold several trial slabs, each of
+                    which may need its own configuration — so the correction can
+                    be kept to the slab it was opened from. */}
+                {setupEdit!.slabCount > 1 && setupEdit!.slabId && (
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:gap-5">
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input type="radio" name="trial-setup-scope" checked={onlyThisSlab} onChange={() => setOnlyThisSlab(true)} />
+                      <span>Only slab {setupEdit!.slabNumber} (its own setup)</span>
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input type="radio" name="trial-setup-scope" checked={!onlyThisSlab} onChange={() => setOnlyThisSlab(false)} />
+                      <span>All {setupEdit!.slabCount} slabs on this setup</span>
+                    </label>
+                  </div>
+                )}
               </div>
               {setupStale && (
                 <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -1807,7 +1878,7 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
             <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
               Correcting the setup this shift is already running on. The slabs logged against it stay attached and
               are not changed — but unticking a robot restates which machines this run used, so their In/Out
-              labels will follow. To start a different run instead, cancel and use New batch.
+              labels will follow. To give the next trial slabs a different configuration instead, cancel and use New trial setup.
             </div>
           )}
           {batchError && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{batchError}</div>}
@@ -2271,7 +2342,7 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
                         <div>
                           <div className="mb-1 flex items-center justify-between gap-2">
                             <span className="text-xs font-medium text-gray-600">Delay code</span>
-                            {!rowIsBlank(row) && (
+                            {(!rowIsBlank(row) || row.id) && ( /* CR-004: a saved delay can always be removed */
                               <button type="button" onClick={() => removeDelayRow(row.key)} aria-label="Remove delay"
                                 className="shrink-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-500 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600">✕ Remove</button>
                             )}

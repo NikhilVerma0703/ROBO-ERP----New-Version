@@ -160,6 +160,15 @@ model RoboBatchRecipe {
   // labels the slab "(Trial Slab)".
   isTrial           Boolean                @default(false)
   referencePhotos   RoboReferencePhoto[]
+  // CR-005 (30 Nov 2026). When "Close Batch" on Trial Slab Entry ended the trial
+  // batch this setup belongs to; null while the batch is open. A trial setup now
+  // takes any number of trial slabs, like a regular one, and the open trial
+  // setups of the running shift ARE the trial batch in progress: the newest is
+  // the one slabs are logged to, and "Copy from previous record" copies from it.
+  // Closing stamps them all, so a closed batch is never offered again — not even
+  // after a refresh. Always null on a regular setup (Slab Entry's Close Batch is
+  // still the session-only one it always was).
+  closedAt          DateTime?
 }
 
 model RoboBatchRecipeEntry {

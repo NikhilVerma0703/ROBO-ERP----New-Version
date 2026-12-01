@@ -28,6 +28,7 @@ import { productionDateOf } from "@/lib/robo/productionDate";
 import { SHIFT_WINDOWS, productionShiftOf, shiftFromTime } from "@/lib/robo/productionShift";
 import { roboThicknessOf } from "@/lib/robo/thickness";
 import { splitMachineNames, joinMachineNames, firstMachineName } from "@/lib/robo/delayMachines";
+import { uncodedDelayMessage, uncodedDelayRow } from "@/lib/robo/delayReconcile";
 import { SLAB_IN_PROCESSING, formatSlabRemarks, slabStatusClass, slabStatusLabel, machineLabel } from "@/lib/robo/utils";
 import { PlantSlabList, usePlantSlabs } from "./PlantSlabList";
 import { PlantBatchPicker } from "./PlantBatchPicker";
@@ -1293,9 +1294,12 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
     setSlabSaving(true);
     // Validate every delay row, then build the payload the server reconciles
     // against. A row's machine set applies only when its code is robot-specific;
-    // its duration is derived from the (editable) times. A row with no code is an
-    // empty one the operator never filled — dropped, so it neither blocks the
-    // save nor is stored blank.
+    // its duration is derived from the (editable) times. The empty row the form
+    // keeps at the bottom has no code and is left out. CR-004: any other row with
+    // no code — a half-filled one, or an existing delay whose code was cleared —
+    // is refused, not dropped: dropping an existing one deleted that delay.
+    const uncoded = uncodedDelayRow(delayRows);
+    if (uncoded) { setSlabError(uncodedDelayMessage(uncoded)); setSlabSaving(false); return; }
     for (const r of delayRows) {
       if (!r.delayCodeId) continue;
       const code = delayCodes.find((c) => c.id === r.delayCodeId);
@@ -1405,8 +1409,14 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
         // effect ask for a fresh one, rather than leaving the operator holding
         // a number they have just been told is taken with no way forward but a
         // reload.
-        setSlab((p) => ({ ...p, slabNumber: "" }));
-        setRegisterVersion((v) => v + 1);
+        // CR-004: only for a NEW slab. When an existing slab is being
+        // corrected, the number in the box is the operator's correction:
+        // clearing it lost what they typed and nothing re-suggested one, so it
+        // stays for them to change.
+        if (!editingId) {
+          setSlab((p) => ({ ...p, slabNumber: "" }));
+          setRegisterVersion((v) => v + 1);
+        }
       }
       setSlabError(d.error || (editingId ? "Failed to update the slab." : "Failed to save the slab."));
       setSlabSaving(false);
@@ -2107,7 +2117,7 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
                         <div>
                           <div className="mb-1 flex items-center justify-between gap-2">
                             <span className="text-xs font-medium text-gray-600">Delay code</span>
-                            {!rowIsBlank(row) && (
+                            {(!rowIsBlank(row) || row.id) && ( /* CR-004: a saved delay can always be removed */
                               <button type="button" onClick={() => removeDelayRow(row.key)} aria-label="Remove delay"
                                 className="shrink-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-500 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600">✕ Remove</button>
                             )}

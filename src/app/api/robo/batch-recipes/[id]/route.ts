@@ -3,12 +3,15 @@ import { prisma } from "@/lib/prisma";
 import { canEditRoboSetup, roboGate } from "@/lib/rbac";
 import {
   carryEntryNotes,
+  entriesNewToSetup,
   entryCreateData,
+  keepsDesign,
   rebuildsEntries,
   setupScalarData,
   type SetupEntryInput,
 } from "@/lib/robo/setupMasters";
 import { registerTypedMasters, resolveDesignId } from "@/lib/robo/setupMastersDb";
+import { slabDateToRelease } from "@/lib/robo/productionDate";
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const refused = await roboGate();
@@ -99,12 +102,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     const entries: SetupEntryInput[] = body.entries;
 
+    // CR-004: the setup as it stands — its design link, the names it already
+    // carries, and the day its slabs follow — read before anything is changed.
+    const before = await prisma.roboBatchRecipe.findUnique({
+      where: { id },
+      select: {
+        designId: true, designName: true, productionDate: true, shift: { select: { date: true } },
+        entries: { select: { programName: true, toolName: true, liquidName: true, powderName: true } },
+      },
+    });
+    if (!before) return NextResponse.json({ error: "This production setup no longer exists." }, { status: 404 });
+
     // Outside the transaction on purpose: these are upserts into the shared
     // master lists, they are idempotent, and holding a write transaction open
     // across four sequential round trips to Neon is how a tablet save starts
     // timing out. Nothing below depends on them beyond designId.
-    const designId = await resolveDesignId(body.designName);
-    await registerTypedMasters(entries, designId);
+    // CR-004: an unchanged design keeps its link (keepsDesign), and only names
+    // this edit introduces are filed (entriesNewToSetup) — a name deleted from
+    // Master Lists no longer comes back because an old setup still carries it.
+    const designId = keepsDesign(before.designName, body.designName) ? before.designId : await resolveDesignId(body.designName);
+    await registerTypedMasters(entriesNewToSetup(entries, before.entries), designId);
 
     const updated = await prisma.$transaction(async (tx) => {
       // Read before deleting: `notes` on an entry is a column no screen in this
@@ -121,6 +138,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const settingsByMachine = new Map(existing.map((e) => [e.machineId, { liquidSetting: e.liquidSetting, powderSetting: e.powderSetting }]));
 
       await tx.roboBatchRecipeEntry.deleteMany({ where: { batchRecipeId: id } });
+
+      // CR-004: a corrected production date reaches the setup's slabs. Slabs
+      // that stored a copy of the old date (every slab saved before CR-004) are
+      // released to follow the setup; a slab dated otherwise keeps its own.
+      const release = slabDateToRelease(
+        before.productionDate?.trim() || before.shift.date,
+        setupScalarData(body).productionDate || before.shift.date,
+      );
+      if (release) {
+        await tx.roboProductionRecord.updateMany({ where: { batchRecipeId: id, productionDate: release }, data: { productionDate: null } });
+      }
+
       return tx.roboBatchRecipe.update({
         where: { id },
         data: {
