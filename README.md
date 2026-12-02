@@ -15,8 +15,10 @@ development and manual testing.
   CR-004 (seven data fixes: import round trip, delay edits, setup dates, batch
   split, master lists), CR-005 (Trial Slab Entry works like Slab Entry, with
   Edit setup / Close Batch / New trial setup, and one S.No. sequence per batch for
-  regular and trial slabs), and CR-006 (Production Date, S.No. and Slab Number on both
-  entry pages are kept on the server, so a refresh or signing in again keeps them).
+  regular and trial slabs), CR-006 (Production Date, S.No. and Slab Number on both
+  entry pages are kept on the server, so a refresh or signing in again keeps them)
+  and CR-007 (Robo2 body weight puts the decimal point in by itself, 1299 → 12.99,
+  and moves on to Robo2 cycle time).
   CR-005 and CR-006 each add a migration: run `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
   Every request runs as one local admin user, so every control is visible.
@@ -83,7 +85,7 @@ npm run dev
 | `npm run dev` | Start the app on http://localhost:3000 |
 | `npm run build` / `npm start` | Production build / run it |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | The Robo + attendance test suite (`node --test`, 817 tests) |
+| `npm test` | The Robo + attendance test suite (`node --test`, 827 tests) |
 | `npm run db:migrate -- --name <change>` | After editing `prisma/schema.prisma`: create and apply a migration |
 | `npx prisma migrate deploy` | Apply existing migrations to a fresh database |
 | `npm run db:seed` | Seed masters + attendance roster (safe to re-run; upserts only) |

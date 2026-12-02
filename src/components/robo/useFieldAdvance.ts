@@ -11,12 +11,13 @@ import { nextFieldToFocus } from "@/lib/robo/advanceFocus";
  *
  *   Enter / the keyboard's Next key   on any field carrying `advanceProps`
  *   a complete HH:MM                  on a TimeInput given `onComplete`
+ *   a complete XX.XX body weight      on a BodyWeightInput given `onComplete` (CR-007)
  *
- * A time is the only field on this form whose end can be known: four digits
- * and the mask has a whole time. A slab number, a body weight and a remark are
- * all as long as they are, so nothing jumps out of those on its own — being
- * thrown out of a half-typed slab number would cost far more than the tap it
- * saved.
+ * Only a field whose end can be known moves on by itself: four digits make a
+ * whole time, and (CR-007) four digits make a whole XX.XX Robo2 body weight. A
+ * slab number and a remark are as long as they are, so nothing jumps out of
+ * those on its own — being thrown out of a half-typed slab number would cost
+ * far more than the tap it saved.
  *
  * ONLY WHERE THERE IS A TOUCH KEYBOARD. `(pointer: coarse)` rather than a
  * width breakpoint, because the question is whether the person is typing on

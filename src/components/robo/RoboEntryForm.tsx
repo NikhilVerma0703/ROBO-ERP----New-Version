@@ -19,6 +19,7 @@ import { Card, Badge, Empty } from "@/components/ui";
 import { SearchableSelect, type SsOption } from "./SearchableSelect";
 import { useFieldAdvance } from "./useFieldAdvance";
 import { TimeInput } from "./TimeInput";
+import { BodyWeightInput } from "./BodyWeightInput";
 import { isValidTime } from "@/lib/robo/time";
 import { CATEGORY_META, CATEGORY_ORDER, guessCategory, defaultRobotSpecific } from "@/lib/robo/delayCategories";
 import { findDesignPreset, presetFieldsFor } from "@/lib/robo/design-presets";
@@ -2106,7 +2107,9 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
                 <>
                   <div>
                     <span className={label}>Robo2 body weight (kg)</span>
-                    <input type="number" step="0.1" value={slab.roymixBodyWeight} onChange={(e) => setSlab((p) => ({ ...p, roymixBodyWeight: e.target.value }))} placeholder="e.g. 42.5" className={inp} {...advanceProps("slab")} />
+                    {/* CR-007: digits only, the decimal point put in (129 → 12.9, 1299 → 12.99,
+                        12 → 12.00); a whole XX.XX moves on to Robo2 cycle time, as In → Out does. */}
+                    <BodyWeightInput value={slab.roymixBodyWeight} onChange={(v) => setSlab((p) => ({ ...p, roymixBodyWeight: v }))} onComplete={advanceOnComplete} placeholder="e.g. 42.5" className={inp} {...advanceProps("slab")} />
                   </div>
                   <div>
                     <span className={label}>Robo2 cycle time (sec)</span>
