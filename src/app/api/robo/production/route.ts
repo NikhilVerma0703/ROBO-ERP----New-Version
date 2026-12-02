@@ -80,14 +80,17 @@ export async function GET(req: NextRequest) {
   /* CR-005: and listed in register order — batch by batch, each batch S.No. 1,
      2, 3 … — not newest-entered first, so a missing slab entered late sits
      after the one before it instead of at the top. The rows read are still the
-     same ones (`take` above picks them by entry time). */
+     same ones (`take` above picks them by entry time).
+     CR-008: the unfiltered "Latest 25 records" view lists each batch latest
+     first (S.No. 112, 111 … 88); any search keeps the register sequence,
+     ascending (1, 2, 3 … 112). Display order only — S.No. is unchanged. */
   const withSeq = registerOrder(data.map((d) => ({
     ...d,
     seqNo: seqById.get(d.id) ?? null,
     group: registerGroupKey(d.batchRecipeId, d.batchRecipe?.batchNo),
     readsOn: productionDateOf(d),
     createdAtMs: d.createdAt.getTime(),
-  }))).map(({ group: _group, readsOn: _on, createdAtMs: _at, ...row }) => row);
+  })), { latestFirst: !hasFilters }).map(({ group: _group, readsOn: _on, createdAtMs: _at, ...row }) => row);
   return NextResponse.json(withSeq);
 }
 

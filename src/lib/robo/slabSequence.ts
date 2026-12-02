@@ -70,8 +70,15 @@ export interface RegisterRow {
  * old batch does not jump up because a missing slab was added to it. Inside a
  * batch: S.No. ascending. A slab with no S.No. (no setup) comes after the
  * numbered ones of its date, newest entered first.
+ *
+ * CR-008 (2 Dec 2026): `latestFirst` is for the unfiltered "Latest 25 records"
+ * view — the same batches in the same order, but each batch S.No. DESCENDING,
+ * so the newest slab is at the top (112, 111, 110 … 88). A search (batch,
+ * date, slab number…) keeps the register sequence, ascending (1, 2, 3 … 112).
+ * Only the order of the rows changes; their S.No. is the same either way.
  */
-export function registerOrder<T extends RegisterRow>(rows: readonly T[]): T[] {
+export function registerOrder<T extends RegisterRow>(rows: readonly T[], opts: { latestFirst?: boolean } = {}): T[] {
+  const dir = opts.latestFirst ? -1 : 1;
   const groupOf = (r: T) => r.group ?? `alone|${r.id}`;
   const rank = new Map<string, { date: string; at: number }>();
   for (const r of rows) {
@@ -89,7 +96,7 @@ export function registerOrder<T extends RegisterRow>(rows: readonly T[]): T[] {
       if (ra.at !== rb.at) return rb.at - ra.at;
       return ga < gb ? -1 : 1;
     }
-    if (a.seqNo != null && b.seqNo != null) return a.seqNo - b.seqNo;
+    if (a.seqNo != null && b.seqNo != null) return dir * (a.seqNo - b.seqNo);
     if (a.seqNo != null) return -1;
     if (b.seqNo != null) return 1;
     return b.createdAtMs - a.createdAtMs;
