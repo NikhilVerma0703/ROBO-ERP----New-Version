@@ -124,6 +124,32 @@ export function restoreDraft(draft: EntryDraft | null | undefined, runningSetupI
   });
 }
 
+/**
+ * CR-006 follow-up (2 Dec 2026): the day of the newest slab already saved on
+ * the running setup — its own production date, when it has one.
+ *
+ * The page opens on this when nothing is kept for the setup (no draft, or the
+ * draft could not be read or written — e.g. a database without the
+ * RoboEntryDraft table). It is the same day the form carries on with right
+ * after a save (workingDate follows the slab just saved), so a reload never
+ * falls back past a slab already made on 3 Dec to the setup's 2 Dec.
+ *
+ * Only a slab's OWN date counts: a slab with none reads its setup's day, which
+ * is the fallback after this one anyway.
+ */
+export function lastSlabDate(
+  records: readonly { batchRecipeId?: string | null; productionDate?: string | null; createdAt: string | Date }[],
+  setupId: string | null | undefined,
+): string | null {
+  if (!setupId) return null;
+  const at = (r: { createdAt: string | Date }) => new Date(r.createdAt).getTime() || 0;
+  const newest = records
+    .filter((r) => r.batchRecipeId === setupId)
+    .reduce<(typeof records)[number] | null>((best, r) => (!best || at(r) > at(best) ? r : best), null);
+  const d = newest?.productionDate?.trim();
+  return d && realDate(d) ? d : null;
+}
+
 /** The draft a row holds, in the shape the page reads. */
 export function draftView(row: (EntryDraft & Record<string, unknown>) | null): EntryDraft | null {
   if (!row) return null;

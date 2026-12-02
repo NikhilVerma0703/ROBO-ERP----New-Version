@@ -86,3 +86,21 @@ npm run dev
 
 - **Trial Slab Entry, after a hand-typed S.No.:** right after the save, the form counts on from the typed number (5 → 6), as it always has. A refresh offers the batch place instead (2). Slab Records shows the batch place in both cases (CR-005), so nothing stored is wrong. Only the suggestion differs.
 - If a kept Slab Number has meanwhile been used (another tablet, an import), it is shown with the usual "Duplicate Slab No." warning, to be changed before saving.
+
+## Follow-up: the date reverted on a database without the new table (2 Dec 2026)
+
+**Reported:** 2 slabs entered on 2 Dec, the date changed to 3 Dec and 1 slab entered. After refreshing, or going to Slab Records / Reports and back, Slab Entry showed **2 Dec** again.
+
+**Cause:** the `robo_erp` database had not had `npx prisma migrate deploy` run, so the `RoboEntryDraft` table was missing. Every save of the kept values failed with a 500, without any message. On a page load nothing was kept, so the page fell back to the batch setup's date.
+
+**Fix (both pages):**
+- **The page no longer depends on that table alone.** When nothing is kept for the running batch, it opens on the date of the **newest slab already saved on that batch** (`lastSlabDate`), and only then on the setup's date. This is the same day the form carries on with right after a save, so a refresh can never go back past a slab already made on 3 Dec. Order on load: date kept on the server → newest saved slab's date → setup's date → today.
+- **When the table cannot be read or written,** the browser console now says so once, naming the fix (`npx prisma migrate deploy`), instead of failing silently.
+- **The migration was applied to `robo_erp`**, so a date changed before any slab is saved on it is kept as well.
+
+**Verified**, on a test database **without** the table (`robo_cr009_test`, like `robo_erp` was):
+- **Slab Entry:** 2 slabs on 2 Dec, then the date changed to 3 Dec and 1 slab saved. Two refreshes showed **3 Dec**. Moving Slab Entry → Slab Records → Reports → Slab Entry in the app showed **3 Dec**.
+- **Trial Slab Entry:** 1 slab on 2 Dec, then 1 on 3 Dec. A refresh showed **3 Dec**.
+- The midnight carry-forward is unchanged. `npm test` passes **838 / 838** (4 new tests), and `tsc --noEmit` is clean.
+
+**Files:** `src/lib/robo/entryDraft.ts` (`lastSlabDate`), both entry forms (the seed line), `src/components/robo/useEntryDraft.ts` (the console message), `tests/cr006EntryPersistence.test.ts`.

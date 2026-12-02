@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import {
   BLANK_DRAFT,
   isEntryPage,
+  lastSlabDate,
   mergeDraft,
   parseDraftPatch,
   restoreDraft,
@@ -118,8 +119,8 @@ for (const [file, page] of [
     assert.ok(s.includes(`useEntryDraft("${page}", !isPageEdit && !isSetupEdit)`), "on the entry page only, never the edit screens");
     assert.ok(s.includes("entryDraft.load(),"), "read before the page stops loading");
     assert.ok(s.includes("const kept = restoreDraft(entryDraft.draft.current, bid);"), "restored for the running setup");
-    assert.ok(s.includes("const seed = kept.productionDate || latestBatch?.productionDate?.trim() || localDate();"),
-      "the kept day wins over the setup's own; otherwise the existing seed");
+    assert.ok(s.includes("const seed = kept.productionDate || lastSlabDate(shift?.productionRecords ?? [], bid) || latestBatch?.productionDate?.trim() || localDate();"),
+      "the kept day wins; then the newest saved slab's day; only then the setup's own");
     assert.ok(s.includes("keepDraft({ productionDate: v || null, productionDateManual: true }, true);"), "a date picked is kept at once");
     assert.ok(s.includes("if (!editingId) keepDraft({ serialNumber: v.trim() || null });"), "a typed S.No. is kept");
     assert.ok(s.includes("if (!editingId) keepDraft({ slabNumber: v.trim() || null });"), "a typed Slab Number is kept");
@@ -140,4 +141,44 @@ test("the route reads and writes one draft per page, merged by the shared rules"
   const migration = src("prisma/migrations/0004_entry_draft/migration.sql");
   assert.ok(migration.includes(`CREATE TABLE "RoboEntryDraft"`));
   assert.ok(!/DROP|ALTER TABLE "Robo(?!EntryDraft)/.test(migration), "additive only");
+});
+
+/* ── Follow-up: the day of the newest slab saved, when nothing is kept ───── */
+
+test("the reported case: 2 slabs on 2 Dec, 1 on 3 Dec, refresh: 3 Dec, even with no draft", () => {
+  const records = [
+    // newest first, as /api/robo/shifts/active returns them
+    { batchRecipeId: "b1", productionDate: "2026-12-03", createdAt: "2026-12-03T00:10:00Z" },
+    { batchRecipeId: "b1", productionDate: "2026-12-02", createdAt: "2026-12-02T23:40:00Z" },
+    { batchRecipeId: "b1", productionDate: "2026-12-02", createdAt: "2026-12-02T23:10:00Z" },
+  ];
+  assert.equal(lastSlabDate(records, "b1"), "2026-12-03");
+  // In any order: the newest ENTERED slab decides, not the list position.
+  assert.equal(lastSlabDate([...records].reverse(), "b1"), "2026-12-03");
+  const seed = restoreDraft(null, "b1").productionDate || lastSlabDate(records, "b1") || "2026-12-02";
+  assert.equal(seed, "2026-12-03", "not back to the setup's 2 Dec");
+});
+
+test("only the running setup's slabs count; a slab with no own date, or none at all, falls through", () => {
+  const records = [
+    { batchRecipeId: "other", productionDate: "2026-12-05", createdAt: "2026-12-05T08:00:00Z" },
+    { batchRecipeId: "b1", productionDate: null, createdAt: "2026-12-03T08:00:00Z" },
+    { batchRecipeId: "b1", productionDate: "2026-12-02", createdAt: "2026-12-02T08:00:00Z" },
+  ];
+  assert.equal(lastSlabDate(records, "b1"), null, "newest b1 slab reads its setup's day");
+  assert.equal(lastSlabDate(records, "b2"), null, "a new batch with no slabs yet: its setup's day");
+  assert.equal(lastSlabDate(records, null), null);
+  assert.equal(lastSlabDate([{ batchRecipeId: "b1", productionDate: "junk", createdAt: "2026-12-02T08:00:00Z" }], "b1"), null);
+});
+
+test("a kept day still wins over the last slab's (changed by hand after it was saved)", () => {
+  const d = apply({ setupId: "b1", productionDate: "2026-12-04", productionDateManual: true });
+  const records = [{ batchRecipeId: "b1", productionDate: "2026-12-03", createdAt: "2026-12-03T00:10:00Z" }];
+  assert.equal(restoreDraft(d, "b1").productionDate || lastSlabDate(records, "b1"), "2026-12-04");
+});
+
+test("a server that cannot keep the draft says so in the console, once", () => {
+  const s = src("src/components/robo/useEntryDraft.ts");
+  assert.ok(s.includes("if (!res.ok) warnUnavailable(res.status);"));
+  assert.ok(s.includes("if (!res?.ok) warnUnavailable(res?.status ?? \"offline\");"));
 });

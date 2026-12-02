@@ -62,7 +62,7 @@ import { SLAB_IN_PROCESSING, formatSlabRemarks, slabStatusClass, slabStatusLabel
 import { PlantSlabList, usePlantSlabs } from "../PlantSlabList";
 import { PlantBatchPicker } from "../PlantBatchPicker";
 import { useEntryDraft } from "../useEntryDraft";
-import { restoreDraft, type EntryDraftPatch } from "@/lib/robo/entryDraft";
+import { lastSlabDate, restoreDraft, type EntryDraftPatch } from "@/lib/robo/entryDraft";
 import { nextPlantSlab, plainSlabNo, plantRowDate, plantRowFor, plantTimeWarnings, plantWindowWords, thicknessWords, type PlantSlabRow } from "@/lib/robo/plantSlabs";
 
 const MACHINE_ORDER = ["Roycut-1", "Roymix", "Roycut-2", "Roycut-3"];
@@ -1066,7 +1066,10 @@ export function TrialEntryForm({ recordId, setupEdit, canDelete = false }: {
     // reload or signing in again. A setup with nothing kept starts on its own
     // day, as before.
     const kept = restoreDraft(entryDraft.draft.current, bid);
-    const seed = kept.productionDate || latestBatch?.productionDate?.trim() || localDate();
+    // Nothing kept (or the draft could not be read): the day of the newest
+    // slab already saved on this batch, which is the day the form carries on
+    // with after a save — never back past it to the setup's own day.
+    const seed = kept.productionDate || lastSlabDate(shift?.productionRecords ?? [], bid) || latestBatch?.productionDate?.trim() || localDate();
     workingDate.current = seed;
     // Don't stomp a slab loaded for editing — its own date is on screen.
     if (!editingId) {

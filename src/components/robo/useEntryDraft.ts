@@ -6,6 +6,16 @@ import { mergeDraft, type EntryDraft, type EntryDraftPatch, type EntryPage } fro
 /** Typing in S.No. / Slab Number is written this long after the last key. */
 const TYPING_DELAY_MS = 400;
 
+/** Said once per page load when the server cannot keep the values — most
+ *  often a database the 0004_entry_draft migration has not reached. The page
+ *  still works; the date then falls back to the last slab saved (lastSlabDate). */
+let warned = false;
+function warnUnavailable(status: number | string) {
+  if (warned) return;
+  warned = true;
+  console.warn(`Robo: the entry draft could not be read or saved (${status}). Production Date / S.No. / Slab Number typed here are not kept on the server. Run \`npx prisma migrate deploy\` if the RoboEntryDraft table is missing.`);
+}
+
 /**
  * CR-006: the entry page's side of /api/robo/entry-draft.
  *
@@ -35,7 +45,8 @@ export function useEntryDraft(page: EntryPage, enabled: boolean) {
     }
     chain.current = chain.current
       .then(() => fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body }))
-      .catch(() => null);
+      .then((res) => { if (!res.ok) warnUnavailable(res.status); })
+      .catch(() => warnUnavailable("offline"));
   }, [url]);
 
   const flush = useCallback((leaving = false) => {
@@ -49,6 +60,7 @@ export function useEntryDraft(page: EntryPage, enabled: boolean) {
   const load = useCallback(async (): Promise<EntryDraft | null> => {
     if (!enabled) return null;
     const res = await fetch(url, { cache: "no-store" }).catch(() => null);
+    if (!res?.ok) warnUnavailable(res?.status ?? "offline");
     const d = res?.ok ? ((await res.json().catch(() => null)) as EntryDraft | null) : null;
     draft.current = d;
     return d;
