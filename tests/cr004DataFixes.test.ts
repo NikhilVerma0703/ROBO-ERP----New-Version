@@ -122,7 +122,8 @@ test("both entry forms refuse such a row, keep a refused correction's number, an
   for (const file of ["src/components/robo/RoboEntryForm.tsx", "src/components/robo/trial/TrialEntryForm.tsx"]) {
     const form = src(file);
     assert.match(form, /const uncoded = uncodedDelayRow\(delayRows\);\n\s+if \(uncoded\) \{ setSlabError\(uncodedDelayMessage\(uncoded\)\); setSlabSaving\(false\); return; \}/, file);
-    assert.match(form, /if \(!editingId\) \{\n\s+setSlab\(\(p\) => \(\{ \.\.\.p, slabNumber: "" \}\)\);\n\s+setRegisterVersion\(\(v\) => v \+ 1\);\n\s+\}/, file);
+    // CR-006: the refused number also leaves the kept draft (keepDraft line).
+    assert.match(form, /if \(!editingId\) \{\n\s+setSlab\(\(p\) => \(\{ \.\.\.p, slabNumber: "" \}\)\);\n\s+keepDraft\(\{ slabNumber: null \}, true\);[^\n]*\n\s+setRegisterVersion\(\(v\) => v \+ 1\);\n\s+\}/, file);
     assert.match(form, /\{\(!rowIsBlank\(row\) \|\| row\.id\) && \(/, file);
   }
 });

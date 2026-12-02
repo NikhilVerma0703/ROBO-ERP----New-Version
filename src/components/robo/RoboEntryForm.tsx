@@ -32,6 +32,8 @@ import { uncodedDelayMessage, uncodedDelayRow } from "@/lib/robo/delayReconcile"
 import { SLAB_IN_PROCESSING, formatSlabRemarks, slabStatusClass, slabStatusLabel, machineLabel } from "@/lib/robo/utils";
 import { PlantSlabList, usePlantSlabs } from "./PlantSlabList";
 import { PlantBatchPicker } from "./PlantBatchPicker";
+import { useEntryDraft } from "./useEntryDraft";
+import { restoreDraft, type EntryDraftPatch } from "@/lib/robo/entryDraft";
 import { nextPlantSlab, plainSlabNo, plantRowDate, plantRowFor, plantTimeWarnings, plantWindowWords, thicknessWords, type PlantSlabRow } from "@/lib/robo/plantSlabs";
 
 const MACHINE_ORDER = ["Roycut-1", "Roymix", "Roycut-2", "Roycut-3"];
@@ -444,6 +446,9 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
   const isPageEdit = Boolean(recordId);
   /** Page-level setup edit: the whole form is about one existing SETUP. */
   const isSetupEdit = Boolean(setupEdit);
+  /** CR-006: the next slab's Production Date / S.No. / Slab Number, kept on
+   *  the server so a refresh or signing in again comes back to them. */
+  const entryDraft = useEntryDraft("REGULAR", !isPageEdit && !isSetupEdit);
 
   // ---- lookups ----
   const [machines, setMachines] = useState<Machine[]>([]);
@@ -646,6 +651,9 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
         getJson<Machine[]>("/api/robo/machines", []).then((ms) =>
           setMachines([...ms].sort((a, b) => MACHINE_ORDER.indexOf(a.name) - MACHINE_ORDER.indexOf(b.name)))),
         delayLoad,
+        // CR-006: read before `loading` drops, so the seeding effect below can
+        // restore it on the first pass.
+        entryDraft.load(),
         ...masterLoads,
       ]);
       setBatchOpen(isSetupEdit || (!isPageEdit && !(s?.batchRecipes?.length)));
@@ -661,6 +669,14 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
   // New batch (its save) clears batchClosed; so does a refresh, by design.
   const runningBatch = batchClosed ? null : latestBatch;
   const records = shift?.productionRecords ?? [];
+  /** CR-006: keep a change to the next slab's Date / S.No. / Slab Number for
+   *  the running batch. Callers only use it for a NEW slab, never an edit. */
+  const keepDraft = (patch: Omit<EntryDraftPatch, "setupId">, now = false) => {
+    const setupId = runningBatch?.id;
+    if (setupId) entryDraft.save({ setupId, ...patch }, now);
+  };
+  /** CR-006: what was kept for the running batch (blank for any other). */
+  const keptDraft = () => restoreDraft(entryDraft.draft.current, runningBatch?.id);
   /* The running batch's slabs as the plant has them, less those already
      entered (lib/robo/plantSlabs). An offer for NEW slabs on the entry screen
      only: the two edit screens never ask, and when it cannot be read the form
@@ -911,14 +927,30 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
     const bid = latestBatch?.id ?? null;
     if (bid === seededBatchId.current) return; // same batch — keep the working day
     seededBatchId.current = bid;
-    const seed = latestBatch?.productionDate?.trim() || localDate();
+    // CR-006: the day kept for THIS batch wins over the setup's own — a run
+    // moved to the 2nd after midnight opens on the 2nd after a refresh, a
+    // reload or signing in again. A batch with nothing kept starts on its
+    // setup's day, as before.
+    const kept = restoreDraft(entryDraft.draft.current, bid);
+    const seed = kept.productionDate || latestBatch?.productionDate?.trim() || localDate();
     workingDate.current = seed;
     // Don't stomp a slab loaded for editing — its own date is on screen.
     if (!editingId) {
       // The setup's day replaces what was on the form, a date set by hand for the
-      // slab on screen included, so that flag goes with it.
-      dateTouched.current = false;
-      setSlab((p) => ({ ...p, productionDate: seed, productionShift: p.productionShift || shiftFromTime(nowHM()) || "" }));
+      // slab on screen included, so that flag goes with it. CR-006: unless the
+      // kept day was set by hand and no slab has been saved on it since.
+      dateTouched.current = kept.productionDateManual;
+      setSlab((p) => ({
+        ...p,
+        productionDate: seed,
+        productionShift: p.productionShift || shiftFromTime(nowHM()) || "",
+        // CR-006: an S.No. / Slab Number typed and not yet saved comes back.
+        // The numbering effect below leaves both alone (neither is its own
+        // suggestion), so the server's suggestion does not replace them.
+        serialNumber: kept.serialNumber ?? p.serialNumber,
+        slabNumber: kept.slabNumber ?? p.slabNumber,
+      }));
+      if (kept.slabNumber) void checkSlabNumber(kept.slabNumber);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latestBatch?.id, loading, editingId]);
@@ -1231,7 +1263,10 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
     // clock again and follows the next In Time typed.
     shiftTouched.current = false;
     dateTouched.current = false;
-    setSlab({ ...emptySlab(), productionDate: workingDate.current, productionShift: shiftFromTime(nowHM()) || "" });
+    // CR-006: with an S.No. / Slab Number typed for the next slab before the
+    // edit began, back to those rather than a fresh suggestion.
+    const kept = keptDraft();
+    setSlab({ ...emptySlab(), productionDate: workingDate.current, productionShift: shiftFromTime(nowHM()) || "", serialNumber: kept.serialNumber ?? "", slabNumber: kept.slabNumber ?? "" });
   };
 
   /**
@@ -1252,6 +1287,9 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
       productionDate: date || p.productionDate,
       productionShift: (isValidTime(p.inTime) ? shiftFromTime(p.inTime) : null) ?? (row.shift || p.productionShift),
     }));
+    // CR-006: the slab the operator picked is kept like one typed. Its day is
+    // the plant's, read again from the list, so it is not kept as the working day.
+    keepDraft({ slabNumber: row.slabNumber }, true);
     void checkSlabNumber(row.slabNumber);
     requestAnimationFrame(() => slabFormRef.current?.querySelector<HTMLInputElement>("[data-plant-in-time]")?.focus());
   };
@@ -1415,6 +1453,7 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
         // stays for them to change.
         if (!editingId) {
           setSlab((p) => ({ ...p, slabNumber: "" }));
+          keepDraft({ slabNumber: null }, true); // CR-006: refused, so not kept
           setRegisterVersion((v) => v + 1);
         }
       }
@@ -1468,6 +1507,10 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
        yet) starts there and not back on the setup's date. A slab only offered
        or tapped moves nothing. */
     if (!wasEdit && slab.productionDate) workingDate.current = slab.productionDate;
+    /* CR-006: the same, kept on the server: the working day the next slab
+       carries on with, and the hand-typed S.No. / Slab Number used up by this
+       save (the next pair is counted on below, as before). */
+    if (!wasEdit) keepDraft({ productionDate: workingDate.current || null, productionDateManual: false, serialNumber: null, slabNumber: null }, true);
     plantFilled.current = fromPlant ? { shift: slab.productionShift, slabNo: fromPlant.slabNo } : null;
 
     /* The next slab works its own Shift out again from the In Time it is given;
@@ -1485,7 +1528,10 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
          Both fields are emptied and the effect below fetches the real end of
          the register. */
       suggested.current = "";
-      setSlab((p) => ({ ...p, serialNumber: "", slabNumber: "", productionDate: workingDate.current, inTime: "", outTime: "", roymixCycleTime: "", roymixBodyWeight: "", remarks: "" }));
+      // CR-006: an S.No. / Slab Number typed for the next slab before the
+      // correction comes back; only what is blank is asked for again.
+      const kept = keptDraft();
+      setSlab((p) => ({ ...p, serialNumber: kept.serialNumber ?? "", slabNumber: kept.slabNumber ?? "", productionDate: workingDate.current, inTime: "", outTime: "", roymixCycleTime: "", roymixBodyWeight: "", remarks: "" }));
       setRegisterVersion((v) => v + 1);
     } else {
       suggested.current = nextSerial;
@@ -1903,7 +1949,12 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
                     // A new slab moves the working day for the ones after it; an
                     // edit changes only the slab being corrected — unless the box
                     // below is ticked to carry it forward.
-                    if (!editingId) workingDate.current = v;
+                    if (!editingId) {
+                      workingDate.current = v;
+                      // CR-006: kept on the server at once, so it survives a
+                      // refresh, a reload or signing in again until changed.
+                      keepDraft({ productionDate: v || null, productionDateManual: true }, true);
+                    }
                   }}
                   className={inp} />
                 {editingId && (
@@ -1996,12 +2047,25 @@ export function RoboEntryForm({ recordId, setupEdit, canDelete = false }: {
               {/* Row 2 — S.No. and Slab number. */}
               <div>
                 <span className={label}>S.No.</span>
-                <input type="number" value={slab.serialNumber} onChange={(e) => setSlab((p) => ({ ...p, serialNumber: e.target.value }))} className={inp} {...advanceProps("slab")} />
+                <input type="number" value={slab.serialNumber}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setSlab((p) => ({ ...p, serialNumber: v }));
+                    // CR-006: a hand-typed S.No. for a new slab is kept until saved.
+                    if (!editingId) keepDraft({ serialNumber: v.trim() || null });
+                  }}
+                  className={inp} {...advanceProps("slab")} />
               </div>
               <div>
                 <span className={label}>Slab number <span className="text-red-500">*</span></span>
                 <input value={slab.slabNumber}
-                  onChange={(e) => { setSlab((p) => ({ ...p, slabNumber: e.target.value })); if (slabTaken) setSlabTaken(false); }}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setSlab((p) => ({ ...p, slabNumber: v }));
+                    if (slabTaken) setSlabTaken(false);
+                    // CR-006: a hand-typed Slab Number for a new slab is kept until saved.
+                    if (!editingId) keepDraft({ slabNumber: v.trim() || null });
+                  }}
                   onBlur={(e) => checkSlabNumber(e.target.value)}
                   placeholder="e.g. 140748" className={inp} required {...advanceProps("slab")} />
                 {slabTaken && <p className="mt-1 text-xs font-medium text-red-600">Duplicate Slab No. — this slab number already exists.</p>}

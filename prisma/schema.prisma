@@ -279,6 +279,31 @@ model RoboDelayLog {
   createdAt          DateTime              @default(now())
 }
 
+// CR-006 (2 Dec 2026). What Slab Entry / Trial Slab Entry hold for the NEXT
+// slab, kept on the server so a refresh, a reload, another tablet or signing in
+// again comes back to it: the Production Date the operator is working on (the
+// day a run moved to when it crossed midnight), and an S.No. / Slab Number typed
+// by hand and not yet saved. One row per page ("REGULAR" | "TRIAL").
+//
+// A draft belongs to ONE running setup (setupId): a new batch, or a new trial
+// setup, starts from its own setup's date as it always did, and a draft for
+// another setup is ignored. S.No. / Slab Number are null unless typed by hand;
+// saving the slab clears them, so the next pair is suggested as before. No
+// relation on purpose: it is a note about what is on screen, not a record.
+// The rules live in lib/robo/entryDraft.ts.
+model RoboEntryDraft {
+  page                 String   @id
+  setupId              String?
+  productionDate       String?
+  // True when productionDate was set by hand and no slab has been saved since:
+  // the plant's day for a listed slab does not replace it (dateTouched).
+  productionDateManual Boolean  @default(false)
+  serialNumber         String?
+  slabNumber           String?
+  updatedBy            String?
+  updatedAt            DateTime @updatedAt
+}
+
 /// One bulk import of a production register workbook (ROBO_MODULE upstream's
 /// ImportLog, namespaced). No relations on purpose - it is a journal, and the
 /// rows it describes survive it.

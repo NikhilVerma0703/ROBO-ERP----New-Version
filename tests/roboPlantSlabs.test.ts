@@ -221,7 +221,10 @@ test("the plant dates the slab on screen and nothing else: the working day moves
   assert.match(body, /if \(!plantRow\) \{\s*const back = plantFilled\.current;\s*if \(!back\) return;\s*if \(plainSlabNo\(slab\.slabNumber\) === back\.slabNo\) return;\s*plantFilled\.current = null;/);
   assert.match(body, /plantRow\?\.shift, slab\.inTime, slab\.slabNumber\]\);/);
   // A new batch's seed replaces the date on the form; a date set by hand before it does not outlive that.
-  assert.match(body, /if \(!editingId\) \{\s*dateTouched\.current = false;\s*setSlab\(\(p\) => \(\{ \.\.\.p, productionDate: seed,/);
+  // CR-006: the flag comes from the kept draft, which is blank for a new batch
+  // (restoreDraft), so a new batch still clears it; a refresh of the same batch
+  // keeps a day set by hand.
+  assert.match(body, /if \(!editingId\) \{\s*dateTouched\.current = kept\.productionDateManual;\s*setSlab\(\(p\) => \(\{\s*\.\.\.p,\s*productionDate: seed,/);
   assert.match(body, /const d = dateTouched\.current \? p\.productionDate : \(workingDate\.current \|\| p\.productionDate\);/);
   assert.match(body, /const sh = shiftTouched\.current \|\| isValidTime\(p\.inTime\) \? p\.productionShift : \(back\.shift \|\| p\.productionShift\);/);
   // Correcting an existing slab drops it: an edit never inherits a listed slab's leftovers.
