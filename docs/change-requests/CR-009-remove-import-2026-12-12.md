@@ -49,7 +49,7 @@ npm run dev
 
 The app also runs before the migration is applied: the new code never reads the table. The migration only removes it.
 
-**For the main ERP** (schema changed by SQL scripts), this change is specific to standalone Robo ERP. The main ERP's Import page and table are not touched by it.
+**For the main ERP** (schema changed by SQL scripts): ported on 12 Dec 2026 as "Release 12 Dec 2026 (5)" (vmundra-pacific/Pacific-ERP `8878661`, with its own `docs/ROBO-CHANGES-2026-12-12.md`). The Import row, page, APIs and importer are removed there too. Two differences, on purpose: the main ERP **keeps** the `RoboImportLog` table (retired, unused) because production holds the import history, so it has no SQL script; and it keeps `lib/sheetShape.ts` and the `xlsx` package, which its other modules still use.
 
 ## Files
 
