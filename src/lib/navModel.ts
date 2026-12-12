@@ -85,7 +85,8 @@ const ROBO_ITEMS: NavItem[] = [
   { href: "/robo/slabs",     icon: I.batch,   label: "Slab Records" },
   { href: "/robo/reports",   icon: I.ceo,     label: "Reports" },
   { href: "/robo/downloads", icon: I.box,     label: "Downloads" },
-  { href: "/robo/import",    icon: I.entry,   label: "Import" },
+  // CR-009 (12 Dec 2026): the Import row (/robo/import) is removed, with the
+  // page, its API and the register importer behind it.
   { href: "/robo/masters",   icon: I.tables,  label: "Master Lists" },
   // Last, and the same register CHROMIA_ITEMS ends with — one page, two doors.
   // See lib/attendance/server.ts. The calendar the HR > Attendance row draws,
@@ -101,7 +102,7 @@ export function roboNav(): NavModel {
   return sections(
     section("Production", ROBO_ITEMS.filter((t) => t.href === "/robo" || t.href === "/robo/trial" || t.href === "/robo/slabs")),
     section("Reports", ROBO_ITEMS.filter((t) => t.href === "/robo/reports" || t.href === "/robo/downloads")),
-    section("Setup", ROBO_ITEMS.filter((t) => t.href === "/robo/import" || t.href === "/robo/masters")),
+    section("Setup", ROBO_ITEMS.filter((t) => t.href === "/robo/masters")),
     section("Attendance", ROBO_ITEMS.filter((t) => t.href === "/robo/attendance")),
   );
 }

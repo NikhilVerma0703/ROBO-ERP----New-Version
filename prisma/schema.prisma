@@ -5,7 +5,9 @@
 // prisma/schema.prisma (main branch, Nov 2026). Nothing was renamed, so the
 // table and column names are identical to the main ERP's database.
 //
-//   * Robo module: the 14 Robo* models.
+//   * Robo module: the Robo* models. (CR-009 removed RoboImportLog with the
+//     Import section; CR-003 and CR-006 added RoboReferencePhoto and
+//     RoboEntryDraft.)
 //   * Attendance: AttendanceOperator / AttendanceDay / AttendanceLeave. In the
 //     main ERP this register is shared by Robo and Chromia; here it is Robo's own.
 //   * ActionLog: the audit trail that slab edits/deletes and attendance writes
@@ -121,7 +123,7 @@ model RoboShift {
   // found no row for a date and made one, then recorded every slab again on
   // it (code review of 20 Oct 2026, ROBO-8). In production by
   // scripts/0131-robo-shift-date-unique.sql; the code works with or without
-  // it (lib/robo/registerImportDb.ts importShift, api/robo/shifts POST), so
+  // it (api/robo/shifts POST; the register import, removed in CR-009), so
   // never use an upsert on this key — ON CONFLICT (date, "shiftNumber") fails
   // outright on a database the script has not reached.
   @@unique([date, shiftNumber])
@@ -304,22 +306,9 @@ model RoboEntryDraft {
   updatedAt            DateTime @updatedAt
 }
 
-/// One bulk import of a production register workbook (ROBO_MODULE upstream's
-/// ImportLog, namespaced). No relations on purpose - it is a journal, and the
-/// rows it describes survive it.
-model RoboImportLog {
-  id        String   @id @default(cuid())
-  fileName  String
-  period    String?
-  status    String   @default("failed")
-  totalRows Int      @default(0)
-  imported  Int      @default(0)
-  skipped   Int      @default(0)
-  failed    Int      @default(0)
-  message   String?
-  user      String   @default("System Administrator")
-  createdAt DateTime @default(now())
-}
+// CR-009 (12 Dec 2026): RoboImportLog, the journal of register imports, is
+// removed with the Import section (migration 0005_remove_import). Slabs,
+// setups and shifts an import once created are ordinary rows and stay.
 
 // ==========================================
 // ATTENDANCE MODULE — ONE register, shared by the Robo line and the Chromia line.

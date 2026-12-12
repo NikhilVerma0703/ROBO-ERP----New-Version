@@ -235,8 +235,3 @@ test("the entry form offers exactly the three shifts, with their hours", () => {
   // Sent on save, both for a new slab and for a correction.
   assert.equal(s.split("productionShift: slab.productionShift || null").length - 1, 2);
 });
-
-test("the importer reads a Shift column back onto the slab", () => {
-  // A register exported from here and loaded back keeps its shifts.
-  assert.match(src("app/api/robo/imports/route.ts"), /productionShift:\s*row\.shiftCode/);
-});

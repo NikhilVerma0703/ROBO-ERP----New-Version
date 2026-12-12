@@ -35,14 +35,14 @@ import { latestNumericSlab, latestSerialNumber } from "./nextNumbers.ts";
  * form asks the server) did not.
  *
  * ── AND WHY NOT SIMPLY THE NEWEST SAVE ANYWHERE ───────────────────────────
- * The register importer (api/robo/imports) writes historical rows with
- * `createdAt` = the moment of the IMPORT, onto shifts of the register's own
- * dates, which it creates CLOSED. Read "newest save anywhere" and importing
- * last month's register would make its last row the one the line counts on
- * from. Asking the running shift first keeps imports out; when the running
- * shift has saved nothing yet (a new day's setup, no slab yet) the answer falls
- * back to the latest shift date, newest save first — imports land on their
- * past dates, below it.
+ * The register importer (removed in CR-009, 12 Dec 2026) wrote historical rows
+ * with `createdAt` = the moment of the IMPORT, onto shifts of the register's own
+ * dates, which it created CLOSED. Those rows are still in the database. Read
+ * "newest save anywhere" and an imported register's last row would be the one
+ * the line counts on from. Asking the running shift first keeps imported rows
+ * out; when the running shift has saved nothing yet (a new day's setup, no slab
+ * yet) the answer falls back to the latest shift date, newest save first —
+ * imported rows sit on their past dates, below it.
  */
 export const ENTRY_ORDER: Prisma.RoboProductionRecordOrderByWithRelationInput[] = [
   { shift: { date: "desc" } },

@@ -5,8 +5,8 @@
  * Ported from ROBO_MODULE 388841f (`src/lib/setup-masters.ts`), split in two on
  * the way in: everything here is pure so `node --test` can reach it, and the
  * database half — resolving the design and filing typed names into the master
- * lists — lives next door in setupMastersDb.ts. That is the same separation
- * importRegister.ts already uses: parse and shape in lib, persist in the route.
+ * lists — lives next door in setupMastersDb.ts: shape in lib, persist in the
+ * route.
  *
  * The two routes shaping their rows through one module is the point of the
  * upstream commit. Create and edit that coerce numbers or blank-to-null

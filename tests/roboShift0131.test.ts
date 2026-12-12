@@ -159,12 +159,6 @@ test("nothing upserts a RoboShift: ON CONFLICT (date, shiftNumber) fails outrigh
   assert.match(ROBO_SHIFT, /never use an upsert on this key/);
 });
 
-test("the import makes its shift row with ON CONFLICT DO NOTHING and a read-back, not a create", () => {
-  const db = src("src/lib/robo/registerImportDb.ts");
-  assert.match(db, /await db\.roboShift\.createMany\(\{\n\s+data: \[\{ \.\.\.fields, status: "CLOSED", notes: IMPORTED_SHIFT_NOTE \}\],\n\s+skipDuplicates: true,\n\s+\}\);/);
-  assert.doesNotMatch(db, /roboShift\.create\(/);
-});
-
 test("the tablet's shift start re-opens the day's row on P2002 — the one thing the index changes there", () => {
   const route = src("src/app/api/robo/shifts/route.ts");
   // The create is untouched: without the index it behaves exactly as before.

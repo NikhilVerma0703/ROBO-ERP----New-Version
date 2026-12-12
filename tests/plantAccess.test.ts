@@ -99,8 +99,8 @@ test("the rights handed out cannot be widened by whoever receives them", () => {
 // carried. The rights table above, the route gates and the screens below are
 // the parts of the same feature that still run, and are kept unchanged.
 
-test("the Robo sidebar is the Robo rows, in the Robo login's order — Trial Slab Entry right below Slab Entry (CR-003)", () => {
-  assert.deepEqual(navHrefs(roboNav()), ["/robo", "/robo/trial", "/robo/slabs", "/robo/reports", "/robo/downloads", "/robo/import", "/robo/masters", "/robo/attendance"]);
+test("the Robo sidebar is the Robo rows, in the Robo login's order — Trial Slab Entry right below Slab Entry (CR-003), no Import (CR-009)", () => {
+  assert.deepEqual(navHrefs(roboNav()), ["/robo", "/robo/trial", "/robo/slabs", "/robo/reports", "/robo/downloads", "/robo/masters", "/robo/attendance"]);
 });
 
 

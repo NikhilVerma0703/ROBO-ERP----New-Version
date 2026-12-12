@@ -160,33 +160,6 @@ test("the tablet's rule file loads no server code; the screens take the plant's 
 });
 
 // ---------- corrections from the review of 17 Nov ----------
-import { setupIndex } from "../src/lib/robo/registerImport.ts";
-
-test("a batch the plant filled joins the setup a blank cell would have joined, or the same batch however spelt", () => {
-  // A shift with a setup of Crystallo that has no batch number (every import before batch numbers looked so).
-  const blank = setupIndex([{ id: "old", designName: "Crystallo", batchNo: null }]);
-  assert.equal(blank.find("", "Crystallo"), "old", "a blank cell joins it");
-  assert.equal(blank.find("D-1372", "Crystallo"), undefined, "find alone would make a second setup");
-  assert.equal(blank.findForFilled("D-1372", "crystallo"), "old", "a filled cell joins it, as the blank did");
-  // The same batch spelt three ways is one batch.
-  const typed = setupIndex([{ id: "t", designName: "Crystallo", batchNo: "1372" }]);
-  assert.equal(typed.find("D1372", "Crystallo"), undefined);
-  assert.equal(typed.findForFilled("D1372", "Crystallo"), "t");
-  assert.equal(typed.findForFilled("D-1372", "CRYSTALLO"), "t");
-  // Another batch of the design, and no blank setup: a new setup for the plant's batch.
-  assert.equal(typed.findForFilled("D1373", "Crystallo"), undefined);
-  // Another design: never.
-  assert.equal(blank.findForFilled("D-1372", "Arena"), undefined);
-  // A setup the import makes is found the same way.
-  const idx = setupIndex([]);
-  idx.remember({ id: "new", designName: "Arena", batchNo: "D1480" });
-  assert.equal(idx.findForFilled("1480", "Arena"), "new");
-  // The route asks it only for a FILLED batch, after find.
-  const route = code(read("src/app/api/robo/imports/route.ts"));
-  assert.match(route, /const \{ rows: fileRows, filled \} = await fillRowsFromPlant\(parsed\.rows\);/);
-  assert.match(route, /let recipeId = setups\.find\(row\.batchNo, rowDesign\);\s*if \(!recipeId && filled\.get\(row\.rowNumber\)\?\.batch\) recipeId = setups\.findForFilled\(row\.batchNo, rowDesign\);/);
-});
-
 test("the slab leaves the distributor at its END: the list's time, date and shift follow it", () => {
   const { rows } = buildPlantSlabList([172849], [{
     slabNo: 172849, lineOrder: 1, distAt: "2026-11-14T23:42:00.000", headEndAt: "2026-11-15T00:16:00.417",

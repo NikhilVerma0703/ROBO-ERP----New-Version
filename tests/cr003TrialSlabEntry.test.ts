@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  NO_BATCH, TRIAL_SUFFIX, batchLabel, hasTrialSuffix, parseSetting, planPhotos, resolveTrialBatchNo,
-  settingLabel, stripTrialSuffix, trialSetupProblem,
+  NO_BATCH, TRIAL_SUFFIX, batchLabel, parseSetting, planPhotos, resolveTrialBatchNo,
+  settingLabel, trialSetupProblem,
 } from "../src/lib/robo/trial.ts";
 import { batchNosMatch, canonBatchNo } from "../src/lib/robo/batchNo.ts";
 import { roboNav, navHrefs } from "../src/lib/navModel.ts";
@@ -23,15 +23,6 @@ test("a regular slab's batch reads as before; a trial slab's reads 'D-1506 (Tria
   assert.equal(batchLabel("D-1506", true), "D-1506 (Trial Slab)");
   assert.equal(batchLabel("  ", true), `${NO_BATCH} ${TRIAL_SUFFIX}`, "no batch: '-- (Trial Slab)'");
   assert.equal(NO_BATCH, "--");
-});
-
-test("a batch cell read back from a download loses the trial label, and only that", () => {
-  assert.equal(stripTrialSuffix("D-1506 (Trial Slab)"), "D-1506");
-  assert.equal(stripTrialSuffix("D-1506 (trial slab) "), "D-1506");
-  assert.equal(stripTrialSuffix("D-1506"), "D-1506");
-  assert.equal(stripTrialSuffix("B (Trial) 7"), "B (Trial) 7");
-  assert.equal(hasTrialSuffix("-- (Trial Slab)"), true);
-  assert.equal(hasTrialSuffix("D-1506"), false);
 });
 
 /* ── Liquid / Powder setting ────────────────────────────────────────────── */
@@ -156,11 +147,11 @@ test("a slab number is still unique across both pages", () => {
   assert.match(post, /status: 422/);
 });
 
-test("a trial slab's batch edit stays on its own setup; regular splits and imports never join a trial setup", () => {
+test("a trial slab's batch edit stays on its own setup; regular splits never join a trial setup", () => {
+  // CR-009: the import half of this test left with the Import section.
   const patch = src("src/app/api/robo/production/[id]/route.ts");
   assert.match(patch, /if \(currentRecipe\.isTrial\) \{/);
   assert.match(patch, /isTrial: false, \/\/ CR-003: a regular split never joins a trial setup/);
-  assert.match(src("src/app/api/robo/imports/route.ts"), /where: \{ shiftId: shift\.id, isTrial: false \}/);
 });
 
 test("trial slabs are labelled in Slab Records and both downloads, and grouped with their batch", () => {

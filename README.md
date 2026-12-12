@@ -18,9 +18,11 @@ development and manual testing.
   regular and trial slabs), CR-006 (Production Date, S.No. and Slab Number on both
   entry pages are kept on the server, so a refresh or signing in again keeps them),
   CR-007 (Robo2 body weight puts the decimal point in by itself, 1299 → 12.99,
-  and moves on to Robo2 cycle time) and CR-008 (Slab Records: the Latest 25 view is
-  newest first, a search lists the register sequence 1, 2, 3 …).
-  CR-005 and CR-006 each add a migration: run `npx prisma migrate deploy`.
+  and moves on to Robo2 cycle time), CR-008 (Slab Records: the Latest 25 view is
+  newest first, a search lists the register sequence 1, 2, 3 …) and CR-009 (the
+  Import section is removed completely: page, API, register importer and its
+  log table). CR-005, CR-006 and CR-009 each add a migration: run
+  `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
   Every request runs as one local admin user, so every control is visible.
 - **No Docker.** You need Node.js and a local PostgreSQL.
@@ -34,7 +36,6 @@ development and manual testing.
 | Production | Slab Records | `/robo/slabs` |
 | Reports | Reports | `/robo/reports` |
 | Reports | Downloads | `/robo/downloads` |
-| Setup | Import | `/robo/import` |
 | Setup | Master Lists (Designs, Programs, Tools, Liquids, Powders, Delay Codes) | `/robo/masters` |
 | Attendance | Attendance | `/robo/attendance` |
 
@@ -86,7 +87,7 @@ npm run dev
 | `npm run dev` | Start the app on http://localhost:3000 |
 | `npm run build` / `npm start` | Production build / run it |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | The Robo + attendance test suite (`node --test`, 834 tests) |
+| `npm test` | The Robo + attendance test suite (`node --test`, 775 tests) |
 | `npm run db:migrate -- --name <change>` | After editing `prisma/schema.prisma`: create and apply a migration |
 | `npx prisma migrate deploy` | Apply existing migrations to a fresh database |
 | `npm run db:seed` | Seed masters + attendance roster (safe to re-run; upserts only) |
@@ -96,17 +97,16 @@ npm run dev
 through `cross-env`, as production does on Vercel. Screens still show plant time
 (Asia/Kolkata). Start the app with these npm scripts rather than `next dev` directly.
 
-## Loading real data
+## Data
 
-The database starts empty apart from the seeds. To bring in the existing register,
-download it from the main ERP's **Robo → Downloads → Download Slab Records**
-(Complete Production sheet). Then load it here with **Setup → Import**, which is
-the module's own register importer.
+The database starts empty apart from the seeds. Slabs are entered on Slab Entry
+and Trial Slab Entry. There is no Import section (removed in CR-009), so a
+register workbook cannot be loaded into the app.
 
 ## What does not work on its own
 
 - **Plant data**: "Fill from the plant", the plant slab list, the "From the plant"
-  card, Reports "made by the plant vs entered in Robo", and import auto-fill. These
+  card and Reports "made by the plant vs entered in Robo". These
   read tables that the Breton plant PC posts into the main ERP. The tables exist
   here but stay empty, so these screens show their built-in "no plant data" state.
 - **QC Rejection Analysis** (Downloads) reads the main ERP's Polish QC table, so

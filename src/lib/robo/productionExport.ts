@@ -43,8 +43,7 @@ import { batchLabel } from "./trial.ts";
  * Robo2, not RoyMix: the machine is stored as "Roymix" and always will be —
  * the stored names carry the ordering, the preset keys and every delay log ever
  * saved — but no screen has said RoyMix for a long time, so a sheet that did
- * was naming a machine its reader cannot find. Re-importing an exported sheet
- * still works either way; importRegister accepts both spellings.
+ * was naming a machine its reader cannot find.
  */
 
 /** Column order, left to right. Remarks is last, deliberately. */

@@ -30,16 +30,6 @@ export function batchLabel(batchNo: string | null | undefined, isTrial: boolean 
   return `${no || NO_BATCH} ${TRIAL_SUFFIX}`;
 }
 
-/** A batch cell read back from a sheet, with any "(Trial Slab)" taken off. */
-export function stripTrialSuffix(value: string): string {
-  return value.replace(/\s*\(\s*trial\s+slab\s*\)\s*$/i, "").trim();
-}
-
-/** True when a batch cell carries the "(Trial Slab)" label. */
-export function hasTrialSuffix(value: string | null | undefined): boolean {
-  return /\(\s*trial\s+slab\s*\)\s*$/i.test(value ?? "");
-}
-
 /* ── Liquid / Powder setting ─────────────────────────────────────────────── */
 
 export const SETTING_NORMAL = "NORMAL";

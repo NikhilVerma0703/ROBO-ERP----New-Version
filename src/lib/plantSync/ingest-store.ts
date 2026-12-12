@@ -3,8 +3,8 @@
 // In Pacific ERP this file (290 lines) is the database half of the plant PC's
 // ingest endpoint (/api/plant/ingest): it writes the Breton plant DB's rows
 // into the plant_* tables. Robo only READS those tables (the 17 Nov plant-fill
-// features: From the plant, the plant slab list, the setup batch picker, the
-// coverage report and import auto-fill), and every read first asks
+// features: From the plant, the plant slab list, the setup batch picker and the
+// coverage report; import auto-fill left with Import in CR-009), and every read first asks
 // plantTablesReady(). That function is copied below UNCHANGED; the ingest
 // writers stay in the main ERP. In a standalone database the tables exist
 // (prisma/schema.prisma) but nothing posts into them, so the Robo screens show
