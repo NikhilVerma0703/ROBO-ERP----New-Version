@@ -100,7 +100,7 @@ test("a bare '1506' joins the one existing production batch it names; anything e
 /* ── Navigation ─────────────────────────────────────────────────────────── */
 
 test("the sidebar reads Slab Entry, then Trial Slab Entry, under Production", () => {
-  const nav = roboNav();
+  const nav = roboNav({ masterLists: true });
   assert.equal(nav.kind, "sections");
   if (nav.kind !== "sections") return;
   const production = nav.blocks.find((b) => b.label === "Production");

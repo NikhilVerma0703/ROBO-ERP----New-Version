@@ -12,7 +12,7 @@
 // setup, Download Slab Records, Leave Taken, attendance on any date, roster
 // edits) are open. Restoring sign-in later means replacing localUser() here;
 // nothing that calls these functions has to change.
-import { NOT_YOURS, plantRightsOfUser, roboAudience } from "@/lib/plantAccess";
+import { INCHARGE_ONLY, NOT_YOURS, plantRightsOfUser, roboAudience } from "@/lib/plantAccess";
 import { rankOf, ROLE_RANK } from "@/lib/roles";
 
 export interface LocalUser {
@@ -35,6 +35,7 @@ export const LOCAL_USER_ID = "local-user";
  * the local user is the ADMIN above. Set them to see the screens the way
  * another main-ERP login would, for example:
  *   the Robo line tablet (operator tier): ROBO_LOCAL_ROLE=ROBO
+ *   the Robo Incharge:                    ROBO_LOCAL_ROLE=ROBO_INCHARGE
  *   the Plant In-Charge:                  ROBO_LOCAL_ROLE=PLANT_INCHARGE
  * The branch defaults to SHOP_FLOOR.
  */
@@ -91,4 +92,28 @@ export async function roboSlabExportGate(): Promise<Response | null> {
   if (!user) return Response.json({ error: "Please sign in." }, { status: 401 });
   if (plantRightsOfUser(user).slabExports) return null;
   return Response.json({ error: NOT_YOURS }, { status: 403 });
+}
+
+/** May this login correct the Cleaning records (CR-012)? The Robo Incharge and
+ *  the authorities above; not the Robo Operator. */
+export async function mayManageCleaning(): Promise<boolean> {
+  return plantRightsOfUser(await currentUser()).cleaning;
+}
+
+/** May this login open Master Lists (CR-013)? The Robo Incharge and the
+ *  authorities above; not the Robo Operator. */
+export async function mayOpenMasterLists(): Promise<boolean> {
+  return plantRightsOfUser(await currentUser()).masterLists;
+}
+
+/** The gate of the routes only the Master Lists pages call. After roboGate. */
+export async function roboMasterListsGate(): Promise<Response | null> {
+  if (await mayOpenMasterLists()) return null;
+  return Response.json({ error: INCHARGE_ONLY }, { status: 403 });
+}
+
+/** The gate of the Cleaning routes that are the In-Charge's. After roboGate. */
+export async function roboCleaningGate(): Promise<Response | null> {
+  if (await mayManageCleaning()) return null;
+  return Response.json({ error: INCHARGE_ONLY }, { status: 403 });
 }

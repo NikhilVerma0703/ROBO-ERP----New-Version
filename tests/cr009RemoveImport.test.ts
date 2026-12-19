@@ -20,7 +20,7 @@ const walk = (rel: string): string[] =>
   });
 
 test("the sidebar has no Import row; Setup holds Master Lists alone", () => {
-  const nav = roboNav();
+  const nav = roboNav({ masterLists: true });
   assert.equal(navHrefs(nav).includes("/robo/import"), false);
   assert.equal(nav.kind, "sections");
   if (nav.kind !== "sections") return;

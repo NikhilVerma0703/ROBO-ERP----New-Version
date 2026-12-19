@@ -1,2 +1,9 @@
 import { redirect } from "next/navigation";
-export default function RoboMastersPage() { redirect("/robo/masters/designs"); }
+import { masterListsOnly } from "./access";
+
+export const dynamic = "force-dynamic";
+
+export default async function RoboMastersPage() {
+  await masterListsOnly();
+  redirect("/robo/masters/designs");
+}

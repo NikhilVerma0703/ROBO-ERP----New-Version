@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 /* The attendance roster — the plant's operators in the plant's own order.
  *
- * THE ORDER IS THE DATA. It is the order the line is called in: Jagadeesh,
+ * THE ORDER IS THE DATA. It is the order the line is called in: Jagadeesh V,
  * Rajesh, Saravanan .L, Kiran… Alphabetical would be a different document
  * from the register the floor keeps, so nothing in the module is allowed to
  * sort it into one. These tests are what stops that creeping back in. */
@@ -26,18 +26,18 @@ function seedRoster(): string[] {
 
 test("the twelve operators are the owner's, in the owner's order", () => {
   assert.deepEqual(seedRoster(), [
-    "Jagadeesh",
+    "Jagadeesh V",
     "Rajesh",
     "Saravanan .L",
     "Kiran",
-    "Praveen S.",
-    "Venkatraj",
-    "U Kumar",
-    "Aaquib",
+    "Praveen Kumar S.",
+    "Venkatraj K",
+    "Ukumar.M",
+    "Aaquib Arafat",
     "Sebul",
-    "Shiva",
     "Mani Bharathi",
-    "Yogender Reddy",
+    "Piku Mandal",
+    "Sabi",
   ]);
 });
 
@@ -47,8 +47,8 @@ test("the order is deliberately NOT alphabetical", () => {
   const roster = seedRoster();
   const sorted = [...roster].sort((a, b) => a.localeCompare(b));
   assert.notDeepEqual(roster, sorted, "the roster has been alphabetised");
-  assert.equal(roster[0], "Jagadeesh");
-  assert.equal(sorted[0], "Aaquib");
+  assert.equal(roster[0], "Jagadeesh V");
+  assert.equal(sorted[0], "Aaquib Arafat");
 });
 
 test("the names are spelt the way the register writes them", () => {
@@ -56,9 +56,25 @@ test("the names are spelt the way the register writes them", () => {
   // The space and the stop are the owner's, and a tidy-up would quietly
   // create a second operator next time the seed runs.
   assert.ok(roster.includes("Saravanan .L"), "Saravanan .L, with the space");
-  assert.ok(roster.includes("Praveen S."), "Praveen S., with the stop");
+  assert.ok(roster.includes("Ukumar.M"), "Ukumar.M, with the stop");
   assert.equal(new Set(roster).size, roster.length, "no name is listed twice");
   for (const n of roster) assert.equal(n, n.trim(), `"${n}" has stray space at an end`);
+});
+
+test("people an older roster spelt differently are renamed, and those who left are switched off", () => {
+  const s = read("prisma/seed-attendance.ts");
+  const roster = seedRoster();
+  const pairs = [...(/const RENAMED = \[([\s\S]*?)\n\];/.exec(s)?.[1] ?? "").matchAll(/\["([^"]+)", "([^"]+)"\]/g)].map((m) => [m[1], m[2]]);
+  const left = [...(/const LEFT = \[([^\]]*)\]/.exec(s)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(pairs.length, 6);
+  for (const [was, name] of pairs) {
+    assert.ok(!roster.includes(was), `${was} is the old spelling`);
+    assert.ok(roster.includes(name) || left.includes(name), `${name} is on the list or has left`);
+  }
+  assert.deepEqual(left, ["Shiva", "Yougendra Reddy .J"]);
+  for (const n of left) assert.ok(!roster.includes(n), `${n} has left`);
+  // Renamed before the list is written, or the new spelling would be a second person.
+  assert.ok(s.indexOf("of RENAMED") < s.indexOf("of ROSTER"));
 });
 
 test("the seed numbers them 1..12 from their position, and is safe to run twice", () => {

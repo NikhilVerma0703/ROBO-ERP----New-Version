@@ -5,8 +5,8 @@ import { Card } from "@/components/ui";
 import { formatSlabRemarks, slabStatusClass, slabStatusLabel, type DelayLike } from "@/lib/robo/utils";
 import { productionDateOf } from "@/lib/robo/productionDate";
 import { shiftCell } from "@/lib/robo/productionShift";
-import { DESIGN_SUGGESTIONS } from "@/lib/robo/design-presets";
 import { batchLabel } from "@/lib/robo/trial";
+import { DesignFilterField } from "./DesignFilterField";
 
 interface SlabRecord {
   id: string;
@@ -34,7 +34,7 @@ interface SlabRecord {
   delayLogs: (DelayLike & { id: string })[];
 }
 
-const EMPTY = { date: "", batchNo: "", slabNumber: "", designName: "" };
+const EMPTY = { date: "", batchNo: "", slabNumber: "", designName: "", trialDesignName: "" };
 
 /* Slab Records keeps the filters you applied for as long as this browser tab
    stays open, so opening a slab, editing it and coming back lands on the same
@@ -61,6 +61,7 @@ function loadStoredFilters(): typeof EMPTY {
       batchNo:    typeof p.batchNo === "string" ? p.batchNo : "",
       slabNumber: typeof p.slabNumber === "string" ? p.slabNumber : "",
       designName: typeof p.designName === "string" ? p.designName : "",
+      trialDesignName: typeof p.trialDesignName === "string" ? p.trialDesignName : "",
     };
   } catch {
     return EMPTY;
@@ -87,25 +88,20 @@ export function SlabsBrowser({ canDelete = false }: {
   const [results, setResults] = useState<SlabRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [applied, setApplied] = useState(false);
-  const [designOptions, setDesignOptions] = useState<string[]>([...DESIGN_SUGGESTIONS]);
+  const [designs, setDesigns] = useState<{ regular: string[]; trial: string[] } | null>(null);
   const [actionError, setActionError] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  /* Suggestions = designs already produced, plus the plant reference designs.
-     The field stays free text, so anything else can still be typed. */
-  useEffect(() => {
-    fetch("/api/robo/designs")
-      .then(r => (r.ok ? r.json() : []))
-      .then((designs: { name: string }[]) => {
-        const seen = new Map<string, string>();
-        for (const name of [...designs.map(d => d.name), ...DESIGN_SUGGESTIONS]) {
-          const key = name.trim().toLowerCase();
-          if (key && !seen.has(key)) seen.set(key, name.trim());
-        }
-        setDesignOptions([...seen.values()].sort((a, b) => a.localeCompare(b)));
-      })
+  /* CR-013: the names entered on Slab Entry and on Trial Slab Entry, each for
+     its own filter. Read again whenever a list is opened, so a design entered
+     on another tablet meanwhile is on it. Both fields stay free text. */
+  const loadDesigns = useCallback(() => {
+    fetch("/api/robo/production/design-names")
+      .then(r => (r.ok ? r.json() : null))
+      .then((names: { regular: string[]; trial: string[] } | null) => { if (names) setDesigns(names); })
       .catch(() => {});
   }, []);
+  useEffect(loadDesigns, [loadDesigns]);
 
   const runSearch = useCallback(async (f: typeof EMPTY) => {
     setLoading(true);
@@ -114,6 +110,7 @@ export function SlabsBrowser({ canDelete = false }: {
     if (f.batchNo.trim()) qs.set("batchNo", f.batchNo.trim());
     if (f.slabNumber.trim()) qs.set("slabNumber", f.slabNumber.trim());
     if (f.designName.trim()) qs.set("designName", f.designName.trim());
+    if (f.trialDesignName.trim()) qs.set("trialDesignName", f.trialDesignName.trim());
     const hasFilters = qs.toString().length > 0;
     // Remember exactly what was applied so the list can restore it after the
     // operator opens a slab and returns; a search with no filters clears it.
@@ -169,29 +166,31 @@ export function SlabsBrowser({ canDelete = false }: {
       <Card>
         <form onSubmit={search}>
           <h2 className="mb-4 font-semibold text-gray-800">Find a Slab</h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
-            <div>
+          {/* The two design filters stay side by side at every width but a phone's. */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-6 xl:grid-cols-5">
+            <div className="md:col-span-2 xl:col-span-1">
               <label className="mb-1 block text-sm font-medium text-gray-700">Production Date</label>
               <input type="date" value={filters.date} onChange={e => set("date", e.target.value)} className={inp} />
             </div>
-            <div>
+            <div className="md:col-span-2 xl:col-span-1">
               <label className="mb-1 block text-sm font-medium text-gray-700">Batch No.</label>
               <input value={filters.batchNo} onChange={e => set("batchNo", e.target.value)}
                 placeholder="e.g. B-1042" className={inp} />
             </div>
-            <div>
+            <div className="sm:col-span-2 md:col-span-2 xl:col-span-1">
               <label className="mb-1 block text-sm font-medium text-gray-700">Slab Number</label>
               <input value={filters.slabNumber} onChange={e => set("slabNumber", e.target.value)}
                 placeholder="e.g. 140748" className={inp} />
             </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Design Name</label>
-              <input value={filters.designName} onChange={e => set("designName", e.target.value)}
-                list="slab-design-suggestions" autoComplete="off"
-                placeholder="Type or pick a design name..." className={inp} />
-              <datalist id="slab-design-suggestions">
-                {designOptions.map(d => <option key={d} value={d} />)}
-              </datalist>
+            <div className="md:col-span-3 xl:col-span-1">
+              <DesignFilterField id="slab-design" label="Design Name" names={designs && designs.regular} empty="No design entered on Slab Entry yet."
+                value={filters.designName} onChange={v => set("designName", v)} onOpen={loadDesigns}
+                placeholder="Type or pick..." className={inp} />
+            </div>
+            <div className="md:col-span-3 xl:col-span-1">
+              <DesignFilterField id="slab-trial-design" label="Trial Design Name" names={designs && designs.trial} empty="No design entered on Trial Slab Entry yet."
+                value={filters.trialDesignName} onChange={v => set("trialDesignName", v)} onOpen={loadDesigns}
+                placeholder="Type or pick..." className={inp} />
             </div>
           </div>
           <div className="mt-4 flex gap-3">

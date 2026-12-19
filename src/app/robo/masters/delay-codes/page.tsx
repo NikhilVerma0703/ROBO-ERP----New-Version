@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { Shell } from "@/components/Shell";
 import { MastersNav } from "@/components/robo/masters/MastersNav";
+import { masterListsOnly } from "../access";
 import { DelayCodesMaster } from "@/components/robo/masters/DelayCodesMaster";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Delay Codes | Pacific ERP" };
 
-export default function RoboDelayCodesPage() {
+export default async function RoboDelayCodesPage() {
+  await masterListsOnly();
   return (
     <Shell>
       <div className="mb-6">

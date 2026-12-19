@@ -431,6 +431,151 @@ model AttendanceLeave {
 // in the main ERP that is the ACCOUNTS MODULE banner, which is not part of Robo.
 // ==========================================
 
+// ==========================================
+// CLEANING MODULE (CR-011, 19 Dec 2026) - Cleaning Check Records, After Production
+//
+// One session per Date + Production / Design Name, holding its own copy of the
+// cleaning points. Nothing a tablet saves is ever overwritten or deleted: every
+// status update and every change of a remark is a new row, and the latest row is
+// what the page shows. A removed photo, and a row the incharge clears, are only
+// marked. Every relation is Restrict for the same reason.
+// ==========================================
+
+/// One cleaning point of the Master List (CR-012): what every cleaning record
+/// not finished yet is made of. Its id is the `pointKey` the records hold.
+model RoboCleaningMasterPoint {
+  id         String   @id @default(cuid())
+  sectionKey String // "roycut1", one of CLEANING_SECTIONS (cleaning.ts)
+  name       String // "Frame Cleaning"
+  nameKey    String // name with case and spacing folded: one of a name per section
+  position   Int // order inside the section
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([sectionKey, nameKey])
+}
+
+/// One cleaning session: a Date and a Production / Design Name. Written by the
+/// first save on that pair; `updatedAt` is the last save.
+model RoboCleaningSession {
+  id         String              @id @default(cuid())
+  date       String // yyyy-mm-dd, the Date box
+  designName String // as first typed
+  designKey  String // designName with case and spacing folded (designKeyOf)
+  createdBy  String?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  /// Every point is Completed now. An operator starts no new record while one
+  /// is not (CR-012).
+  finished    Boolean   @default(false)
+  /// When it was first finished. Until then the record follows the Master List;
+  /// from then on it keeps the list it was finished with.
+  listFixedAt DateTime?
+  points     RoboCleaningPoint[]
+
+  @@unique([date, designKey])
+  @@index([updatedAt])
+  @@index([finished])
+}
+
+/// One cleaning / inspection point of a session. The section and point names
+/// are the session's own copy, so a later change to the Master List leaves the
+/// finished records as they were.
+model RoboCleaningPoint {
+  id          String               @id @default(cuid())
+  sessionId   String
+  session     RoboCleaningSession  @relation(fields: [sessionId], references: [id])
+  pointKey    String // "roycut1-frame"
+  sectionKey  String // "roycut1"
+  sectionName String // "ROYCUT 1 (ROBO 1)"
+  pointName   String // "Frame Cleaning"
+  serialNo    Int // S.No. inside its section
+  position    Int // 1, 2, 3… over the whole sheet
+  /// Taken off this record: deleted from the Master List with nothing recorded.
+  removedAt   DateTime?
+  /// Goes up by one with every save of the row. A save names the version it was
+  /// made against, so two tablets on one row cannot pass over each other.
+  version     Int                  @default(0)
+  updates     RoboCleaningUpdate[]
+  remarks     RoboCleaningRemark[]
+  photos      RoboCleaningPhoto[]
+
+  @@unique([sessionId, pointKey])
+}
+
+/// One status update: Ongoing or Completed, by whom, in which shift and when.
+/// A point's current status is its latest update; none is Pending. Written once:
+/// only the incharge's Edit corrects one, with what it was in the ActionLog.
+model RoboCleaningUpdate {
+  id         String                       @id @default(cuid())
+  pointId    String
+  point      RoboCleaningPoint            @relation(fields: [pointId], references: [id])
+  status     String // ONGOING | COMPLETED
+  shift      String // A | B | C, from the plant clock at `at`
+  at         DateTime // the moment it was submitted
+  recordedBy String?
+  clearedAt  DateTime? // the row was cleared by the incharge (CR-012)
+  clearedBy  String?
+  operators  RoboCleaningUpdateOperator[]
+
+  @@index([pointId, at])
+}
+
+/// An operator named on a status update. `operatorId` is the Attendance roster's
+/// id, held without a foreign key: Attendance may remove an operator, and the
+/// cleaning record keeps the name as it was that day.
+model RoboCleaningUpdateOperator {
+  id         String             @id @default(cuid())
+  updateId   String
+  update     RoboCleaningUpdate @relation(fields: [updateId], references: [id])
+  operatorId String
+  name       String
+  position   Int
+
+  @@unique([updateId, operatorId])
+  @@index([operatorId])
+}
+
+/// A remark as it was saved. Append-only: the latest row of a kind is the one
+/// shown, and an empty text is a remark that was cleared.
+model RoboCleaningRemark {
+  id         String            @id @default(cuid())
+  pointId    String
+  point      RoboCleaningPoint @relation(fields: [pointId], references: [id])
+  kind       String // MAINTENANCE | PRODUCTION
+  text       String
+  shift      String
+  at         DateTime
+  recordedBy String?
+  clearedAt  DateTime?
+  clearedBy  String?
+
+  @@index([pointId, kind, at])
+}
+
+/// A reference photo of a cleaning point: the original and the edited image.
+/// The stored images never change; editing a photo again is a new row, and the
+/// one it replaces is marked removed.
+model RoboCleaningPhoto {
+  id           String            @id @default(cuid())
+  pointId      String
+  point        RoboCleaningPoint @relation(fields: [pointId], references: [id])
+  originalData Bytes
+  originalType String
+  originalName String?
+  editedData   Bytes?
+  editedType   String?
+  edits        Json?
+  notes        String?
+  shift        String
+  at           DateTime
+  recordedBy   String?
+  removedAt    DateTime?
+  removedBy    String?
+
+  @@index([pointId, at])
+}
+
 /// Append-only log of reversible data-fix actions, enabling "undo the last action".
 model ActionLog {
   id        String    @id @default(cuid())

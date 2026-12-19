@@ -62,9 +62,9 @@ test("the Plant In-Charge is a rank-1 capped module role", () => {
 
 /* ── THE RIGHTS TABLE ──────────────────────────────────────────────── */
 
-const RIGHTS = ["slabExports", "anyDate", "amendSaved", "roster", "leave", "downloads"] as const;
+const RIGHTS = ["slabExports", "cleaning", "masterLists", "anyDate", "amendSaved", "roster", "leave", "downloads"] as const;
 
-test("an operator may do none of the six; an in-charge may do all six", () => {
+test("an operator may do none of these; an in-charge may do all of them", () => {
   for (const key of RIGHTS) {
     assert.equal(PLANT_RIGHTS.OPERATOR[key], false, `the tablet may not: ${key}`);
     assert.equal(PLANT_RIGHTS.INCHARGE[key], true, `the Plant In-Charge may: ${key}`);
@@ -99,8 +99,8 @@ test("the rights handed out cannot be widened by whoever receives them", () => {
 // carried. The rights table above, the route gates and the screens below are
 // the parts of the same feature that still run, and are kept unchanged.
 
-test("the Robo sidebar is the Robo rows, in the Robo login's order — Trial Slab Entry right below Slab Entry (CR-003), no Import (CR-009)", () => {
-  assert.deepEqual(navHrefs(roboNav()), ["/robo", "/robo/trial", "/robo/slabs", "/robo/reports", "/robo/downloads", "/robo/masters", "/robo/attendance"]);
+test("the Robo sidebar is the Robo rows, in the Robo login's order — Trial Slab Entry right below Slab Entry (CR-003), Cleaning after Production (CR-011), no Import (CR-009)", () => {
+  assert.deepEqual(navHrefs(roboNav({ masterLists: true })), ["/robo", "/robo/trial", "/robo/slabs", "/robo/cleaning", "/robo/reports", "/robo/downloads", "/robo/masters", "/robo/attendance"]);
 });
 
 

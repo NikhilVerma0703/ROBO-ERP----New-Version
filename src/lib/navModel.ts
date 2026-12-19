@@ -3,7 +3,8 @@
 // Pacific ERP's navModel.ts (794 lines) builds the sidebar for every login in
 // every department. Robo ERP has one sidebar: the Robo login's. It is copied
 // here exactly as production draws it, with the same rows, icons, labels,
-// order and section headings (Production, Reports, Setup, Attendance). The
+// order and section headings (Production, Reports, Setup, Attendance), plus
+// Cleaning (CR-011), which began in Robo ERP. The rest of the
 // ROBO_ITEMS list and the `role === "ROBO"` arm are the ERP's, unchanged.
 // NAV_ICON and the types are the ERP's too, so Nav.tsx and MobileNav.tsx are
 // copied as they were.
@@ -42,6 +43,8 @@ export const NAV_ICON = {
   ledger:      "M4 19.5A2.5 2.5 0 016.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z",
   // A tick in a circle: Approved Slabs (27 Oct 2026).
   approved:    "M22 11.08V12a10 10 0 11-5.93-9.14M22 4L12 14.01l-3-3",
+  // Sparkles: the Robo line's cleaning check records (CR-011).
+  cleaning:    "M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9L11 3zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z",
   // A calculator: the CTS – Costing & Quotation project list.
   calculator:  "M6 2h12a2 2 0 012 2v16a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2zM8 6h8v4H8zM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01",
 };
@@ -83,6 +86,8 @@ const ROBO_ITEMS: NavItem[] = [
   { href: "/robo",           icon: I.factory, label: "Slab Entry", exact: true },
   { href: "/robo/trial",     icon: I.flask,   label: "Trial Slab Entry" },
   { href: "/robo/slabs",     icon: I.batch,   label: "Slab Records" },
+  // CR-011 (19 Dec 2026): the cleaning check records, after production.
+  { href: "/robo/cleaning",  icon: I.cleaning, label: "Cleaning" },
   { href: "/robo/reports",   icon: I.ceo,     label: "Reports" },
   { href: "/robo/downloads", icon: I.box,     label: "Downloads" },
   // CR-009 (12 Dec 2026): the Import row (/robo/import) is removed, with the
@@ -97,12 +102,15 @@ const ROBO_ITEMS: NavItem[] = [
 const section = (label: string, items: NavItem[]): NavBlock[] => (items.length ? [{ kind: "section", label, items }] : []);
 const sections = (...blocks: NavBlock[][]): NavModel => ({ kind: "sections", blocks: blocks.flat() });
 
-/** The Robo login's sidebar: the `role === "ROBO"` arm of the ERP's navSections(). */
-export function roboNav(): NavModel {
+/** The Robo login's sidebar: the `role === "ROBO"` arm of the ERP's navSections().
+ *  Master Lists only for a login that may open it (CR-013). The right has to be
+ *  passed, so no caller can draw the row by forgetting it. */
+export function roboNav({ masterLists }: { masterLists: boolean }): NavModel {
   return sections(
     section("Production", ROBO_ITEMS.filter((t) => t.href === "/robo" || t.href === "/robo/trial" || t.href === "/robo/slabs")),
+    section("Cleaning", ROBO_ITEMS.filter((t) => t.href === "/robo/cleaning")),
     section("Reports", ROBO_ITEMS.filter((t) => t.href === "/robo/reports" || t.href === "/robo/downloads")),
-    section("Setup", ROBO_ITEMS.filter((t) => t.href === "/robo/masters")),
+    section("Setup", ROBO_ITEMS.filter((t) => masterLists && t.href === "/robo/masters")),
     section("Attendance", ROBO_ITEMS.filter((t) => t.href === "/robo/attendance")),
   );
 }

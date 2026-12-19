@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { currentUser } from "@/lib/rbac";
+import { currentUser, mayOpenMasterLists } from "@/lib/rbac";
 import { Nav } from "./Nav";
 import { CollapsibleSidebar } from "./CollapsibleSidebar";
 import { MobileNav } from "./MobileNav";
@@ -18,7 +18,7 @@ import { roboNav } from "@/lib/navModel";
 /** `wide` lets one screen use up to 1600px instead of the default reading width. */
 export async function Shell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const user = await currentUser();
-  const navModel = roboNav();
+  const navModel = roboNav({ masterLists: await mayOpenMasterLists() });
   const initials = (user.name || user.email || "?").slice(0, 2).toUpperCase();
 
   return (

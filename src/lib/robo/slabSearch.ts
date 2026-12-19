@@ -12,7 +12,7 @@
  * `batchRecipeIds`; this narrows on the scalar `batchRecipeId` FK. That also
  * retires the old hazard this module was written around — batch and design both
  * writing `where.batchRecipe`, the second silently clobbering the first — since
- * only Design Name lives on that relation now. It stays a module, and stays
+ * only the design filters live on that relation now. It stays a module, and stays
  * pinned in tests/roboSlabSearch.test.ts, so the composition can't quietly rot.
  */
 
@@ -20,6 +20,7 @@
 // resolver does not add extensions. tsconfig sets allowImportingTsExtensions
 // and the bundler resolves the exact path, so it is correct in both.
 import { productionDateWhere } from "./productionDate.ts";
+import type { DesignMatch } from "./slabDesigns.ts";
 
 export interface SlabSearchInput {
   shiftId?: string | null;
@@ -32,7 +33,12 @@ export interface SlabSearchInput {
    */
   date?: string | null;
   slabNumber?: string | null;
-  designName?: string | null;
+  /** Design Name: the regular slabs of these designs (CR-013). Like the batch
+   *  below, the route has turned the text into the names it stands for
+   *  (slabDesigns.ts); null is no filter, an empty list matches nothing. */
+  design?: DesignMatch | null;
+  /** Trial Design Name: the trial slabs of these designs (CR-013). */
+  trialDesign?: DesignMatch | null;
   /**
    * The setups whose batch number matches what the operator typed, already
    * resolved to ids by the route (matchingBatchRecipeIds over batchNo.ts).
@@ -51,8 +57,10 @@ export interface SlabSearchWhere {
     slabNumber?: { contains: string };
     /** The setup this slab was logged against, matched by resolved id. */
     batchRecipeId?: { in: string[] };
-    /** Design Name is the only filter left on the related setup. */
-    batchRecipe?: { designName: { contains: string } };
+    /** The two design filters, the only ones on the related setup. Each stays
+     *  with its own kind of slab. A slab is regular or trial, never both, so
+     *  the two filled in together list the slabs of either. */
+    batchRecipe?: { OR: { isTrial: boolean; designName: { in: string[] } }[] };
     /**
      * The production-date match, which spans two relations — see
      * productionDateWhere. It sits alongside the other keys rather than inside
@@ -63,10 +71,11 @@ export interface SlabSearchWhere {
   };
   hasFilters: boolean;
   /**
-   * Whether a filter names a FINITE set — a batch (resolved setup ids), a date
-   * or a shift. Slab Number and Design Name are substring `contains` matches,
-   * so alone they bound nothing: a one-character slab number is the whole
-   * register. slabListTake uncaps only a bounded search.
+   * Whether a filter names a FINITE set — a batch (resolved setup ids), a date,
+   * a shift, or a design named in full (CR-013). Slab Number is a substring
+   * `contains` match and so is a part of a design name, so alone they bound
+   * nothing: a one-character slab number is the whole register. slabListTake
+   * uncaps only a bounded search.
    */
   bounded: boolean;
 }
@@ -77,7 +86,10 @@ export function slabSearchWhere(input: SlabSearchInput): SlabSearchWhere {
   const shiftId = clean(input.shiftId);
   const date = clean(input.date);
   const slabNumber = clean(input.slabNumber);
-  const designName = clean(input.designName);
+  const designs = [
+    ...(input.design ? [{ isTrial: false, ...input.design }] : []),
+    ...(input.trialDesign ? [{ isTrial: true, ...input.trialDesign }] : []),
+  ];
   const batchRecipeIds = input.batchRecipeIds ?? null;
 
   const where: SlabSearchWhere["where"] = {};
@@ -91,14 +103,14 @@ export function slabSearchWhere(input: SlabSearchInput): SlabSearchWhere {
   // operator typed that names no setup: an empty table, not the whole register.
   if (batchRecipeIds !== null) where.batchRecipeId = { in: batchRecipeIds };
 
-  // Design Name is the lone remaining filter on the related setup, so it is set
-  // directly — no second writer to clobber it now that batch matches by id.
-  if (designName) where.batchRecipe = { designName: { contains: designName } };
+  // The design filters are the lone remaining ones on the related setup, so they
+  // are set directly — no second writer to clobber them now that batch matches by id.
+  if (designs.length) where.batchRecipe = { OR: designs.map((d) => ({ isTrial: d.isTrial, designName: { in: d.names } })) };
 
   return {
     where,
-    hasFilters: Boolean(shiftId || date || slabNumber || designName || batchRecipeIds !== null),
-    bounded: Boolean(shiftId || date || batchRecipeIds !== null),
+    hasFilters: Boolean(shiftId || date || slabNumber || designs.length || batchRecipeIds !== null),
+    bounded: Boolean(shiftId || date || batchRecipeIds !== null || (designs.length && designs.every((d) => d.exact))),
   };
 }
 
@@ -126,8 +138,8 @@ export const SLAB_LIST_DEFAULT_TAKE = 25;
  * because that set has no bound. An explicit `?limit=` still wins for a caller
  * that wants a set size, capped at 500 so one request can't pull the register.
  *
- * A search whose ONLY filters are the substring ones (Slab Number, Design Name)
- * is capped at that same 500: "contains 1" matches most of the register, and
+ * A search whose ONLY filters are the substring ones (Slab Number, part of a
+ * design name) is capped at that same 500: "contains 1" matches most of the register, and
  * uncapped that fetched every slab with three includes into one table.
  */
 export function slabListTake(limitParam: number, hasFilters: boolean, bounded: boolean): number | undefined {

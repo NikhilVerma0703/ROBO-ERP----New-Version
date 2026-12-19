@@ -9,7 +9,7 @@
 //
 // Role hierarchy (low -> high). Kept as string-typed so this compiles even
 // before `prisma generate` refreshes the @prisma/client enum.
-export type RoleName = "OPERATOR" | "INCHARGE" | "LINE_MANAGER" | "ADMIN" | "FINANCE" | "ACCOUNTS" | "SALES" | "COMMERCIAL" | "COMMERCIAL_MANAGER" | "COMMERCIAL_EXEC" | "STORE" | "MAINTENANCE" | "ROBO" | "CHROMIA" | "SAMPLING" | "LAB" | "VIEWER" | "PLANT_INCHARGE" | "PIGMENT" | "CTS" | "PURCHASE";
+export type RoleName = "OPERATOR" | "INCHARGE" | "LINE_MANAGER" | "ADMIN" | "FINANCE" | "ACCOUNTS" | "SALES" | "COMMERCIAL" | "COMMERCIAL_MANAGER" | "COMMERCIAL_EXEC" | "STORE" | "MAINTENANCE" | "ROBO" | "CHROMIA" | "ROBO_INCHARGE" | "CHROMIA_INCHARGE" | "SAMPLING" | "LAB" | "VIEWER" | "PLANT_INCHARGE" | "PIGMENT" | "CTS" | "PURCHASE";
 
 // FINANCE and ACCOUNTS are flat office roles directly under ADMIN (rank 2:
 // they may edit office tables, but user management stays admin-only in Office).
@@ -37,7 +37,10 @@ export type RoleName = "OPERATOR" | "INCHARGE" | "LINE_MANAGER" | "ADMIN" | "FIN
 // for the same reason: capped to /purchase like CTS to /cts, its powers are
 // lib/purchase/access.ts's table, and a rank above the tablets would hand a
 // buyer every shop-floor rank test.
-export const ROLE_RANK: Record<string, number> = { OPERATOR: 1, STORE: 1, MAINTENANCE: 1, SALES: 1, COMMERCIAL: 1, COMMERCIAL_MANAGER: 1, COMMERCIAL_EXEC: 1, ROBO: 1, CHROMIA: 1, SAMPLING: 1, LAB: 1, VIEWER: 1, PLANT_INCHARGE: 1, PIGMENT: 1, CTS: 1, PURCHASE: 1, INCHARGE: 2, FINANCE: 2, ACCOUNTS: 2, LINE_MANAGER: 3, ADMIN: 4 };
+// ROBO_INCHARGE and CHROMIA_INCHARGE (the main ERP's scripts/0215, brought over
+// with CR-012): one module each, rank 1 for PLANT_INCHARGE's reason. Their
+// powers are lib/plantAccess.ts's table, read by name.
+export const ROLE_RANK: Record<string, number> = { OPERATOR: 1, STORE: 1, MAINTENANCE: 1, SALES: 1, COMMERCIAL: 1, COMMERCIAL_MANAGER: 1, COMMERCIAL_EXEC: 1, ROBO: 1, CHROMIA: 1, SAMPLING: 1, LAB: 1, VIEWER: 1, PLANT_INCHARGE: 1, ROBO_INCHARGE: 1, CHROMIA_INCHARGE: 1, PIGMENT: 1, CTS: 1, PURCHASE: 1, INCHARGE: 2, FINANCE: 2, ACCOUNTS: 2, LINE_MANAGER: 3, ADMIN: 4 };
 
 // VIEWER (scripts/0134) is the VIEW-ONLY login (Shyam, 23 Oct 2026: "a view
 // only login, can see everything admin sees"). Its rank here only places it
@@ -90,7 +93,7 @@ export function rankOf(role?: string | null): number { return ROLE_RANK[String(r
  *
  *  What is left below an admin is the ladder itself: a LINE_MANAGER hands out
  *  INCHARGE and OPERATOR, an INCHARGE hands out OPERATOR. */
-export const CAPPED_MODULE_ROLES: ReadonlySet<string> = new Set(["STORE", "MAINTENANCE", "ROBO", "CHROMIA", "SAMPLING", "LAB", "VIEWER", "PLANT_INCHARGE", "PIGMENT", "CTS", "PURCHASE"]);
+export const CAPPED_MODULE_ROLES: ReadonlySet<string> = new Set(["STORE", "MAINTENANCE", "ROBO", "CHROMIA", "SAMPLING", "LAB", "VIEWER", "PLANT_INCHARGE", "ROBO_INCHARGE", "CHROMIA_INCHARGE", "PIGMENT", "CTS", "PURCHASE"]);
 
 /** The first capped module role among `targetRoles` (primary first, then the
  *  second job — getUserRoles' order), or null. What the refusal names. */
@@ -321,6 +324,9 @@ export const ROLE_LABEL: Record<string, string> = {
   // subsections"). One login over both plant modules and the whole shared
   // register — see lib/plantAccess.ts, which is the whole of what it means.
   PLANT_INCHARGE: "Plant In-Charge",
+  // The owner's own names (12 Dec 2026), one In-Charge per plant module.
+  ROBO_INCHARGE: "Robo Incharge",
+  CHROMIA_INCHARGE: "Chromia Incharge",
   // The owner's own word for this person. Not "Sampling Operator": there is one
   // sampling login and it runs the whole module — the inventory, the intake and
   // all three dispatch transitions.

@@ -43,6 +43,14 @@ import { isSecondJob, rankOf, ROLE_RANK, SECOND_JOB_LABEL } from "./roles.ts";
  *  than on the shop-floor ladder. */
 export const PLANT_INCHARGE = "PLANT_INCHARGE";
 
+/** The Robo Incharge (the main ERP's scripts/0215, brought over with CR-012):
+ *  tier INCHARGE over the Robo module ONLY, Downloads included. */
+export const ROBO_INCHARGE = "ROBO_INCHARGE";
+
+/** The Chromia Incharge: tier INCHARGE over the Chromia module only, so
+ *  roboAudience below keeps it out of Robo by name. */
+export const CHROMIA_INCHARGE = "CHROMIA_INCHARGE";
+
 /** The line's shared tablet logins. ROBO and CHROMIA are already named
  *  "Robo Operator" and "Chromia Operator" in ROLE_LABEL; this is that name
  *  taken at its word. */
@@ -57,6 +65,14 @@ export interface PlantRights {
    *  Sheet, QC Rejection Analysis) are the operator's and are not on this
    *  table at all. */
   slabExports: boolean;
+  /** Cleaning (CR-012) → the Action column (Edit and Clear), a new record while
+   *  an earlier one is unfinished, the Cleaning Inspection/Points master list's
+   *  Add / Edit / Delete, and the check sheet report in Downloads. */
+  cleaning: boolean;
+  /** Master Lists (CR-013): its sidebar row, its pages, and editing or deleting
+   *  what is on a list. The entry pages' own "+ Add" is not part of it: the
+   *  operator adds a new design or tool there, and the pickers read the lists. */
+  masterLists: boolean;
   /** Attendance → a date other than the plant's today, in either direction. */
   anyDate: boolean;
   /** Attendance → change something already written on a row. Adding the
@@ -78,6 +94,8 @@ export const PLANT_RIGHTS: Readonly<Record<PlantTier, PlantRights>> = Object.fre
   OPERATOR: Object.freeze({
     tier: "OPERATOR",
     slabExports: false,
+    cleaning: false,
+    masterLists: false,
     anyDate: false,
     amendSaved: false,
     roster: false,
@@ -87,6 +105,8 @@ export const PLANT_RIGHTS: Readonly<Record<PlantTier, PlantRights>> = Object.fre
   INCHARGE: Object.freeze({
     tier: "INCHARGE",
     slabExports: true,
+    cleaning: true,
+    masterLists: true,
     anyDate: true,
     amendSaved: true,
     roster: true,
@@ -110,6 +130,9 @@ export function plantTierOf(role?: string | null, branch?: string | null): Plant
   // meant to be able to repair.
   if (rankOf(r) >= ROLE_RANK.ADMIN) return "INCHARGE";
   if (r === PLANT_INCHARGE) return "INCHARGE";
+  // The two module In-Charges: the In-Charge's rights, inside the one module
+  // their audience admits them to.
+  if (r === ROBO_INCHARGE || r === CHROMIA_INCHARGE) return "INCHARGE";
   if (PLANT_OPERATOR_ROLES.has(r)) return "OPERATOR";
   // TRANSITIONAL, exactly as in lib/chromia/tier.ts: logins created by the
   // retired department-style Chromia integration carry branch CHROMIA and a
@@ -152,9 +175,15 @@ export function plantTierOfUser(user: unknown): PlantTier | null {
  * (rbac.canDeleteRoboSlab, rbac.canEditRoboSetup), so the In-Charge can never
  * have less of Robo than the tablet he supervises — the owner's "full access
  * to all sections and subsections".
+ *
+ * The Robo Incharge is in it by name. The Chromia Incharge is OUT of it by
+ * name: it is tier INCHARGE, so the tier alone would hand it the whole of Robo.
  */
 export function roboAudience(role?: string | null, branch?: string | null): boolean {
-  return String(role ?? "") === "ROBO" || plantTierOf(role, branch) === "INCHARGE";
+  const r = String(role ?? "");
+  if (r === "ROBO" || r === ROBO_INCHARGE) return true;
+  if (r === CHROMIA_INCHARGE) return false;
+  return plantTierOf(role, branch) === "INCHARGE";
 }
 
 /**
@@ -184,3 +213,5 @@ export const ALREADY_SAVED = "This row is already saved. Ask the Plant In-Charge
 /** Anything the tablet has no business in at all: leave, downloads, the
  *  roster, the slab exports. */
 export const NOT_YOURS = "That is the Plant In-Charge's to do.";
+/** The same for the incharge's part of Cleaning (CR-012). */
+export const INCHARGE_ONLY = "Only the Robo Incharge can do that.";

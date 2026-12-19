@@ -19,10 +19,15 @@ development and manual testing.
   entry pages are kept on the server, so a refresh or signing in again keeps them),
   CR-007 (Robo2 body weight puts the decimal point in by itself, 1299 → 12.99,
   and moves on to Robo2 cycle time), CR-008 (Slab Records: the Latest 25 view is
-  newest first, a search lists the register sequence 1, 2, 3 …) and CR-009 (the
+  newest first, a search lists the register sequence 1, 2, 3 …), CR-009 (the
   Import section is removed completely: page, API, register importer and its
-  log table). CR-005, CR-006 and CR-009 each add a migration: run
-  `npx prisma migrate deploy`.
+  log table), CR-010 (leave shows in Daily Attendance, and can be part of a day),
+  CR-011 (the new Cleaning section: the after-production cleaning check sheet
+  as a page), CR-012 (Cleaning: the points become a Master List, the incharge
+  can edit and clear rows, operators finish one record before the next, and the
+  check sheet downloads as Excel and PDF) and CR-013 (Master Lists is hidden from
+  the Robo Operator; Slab Records filters by Design Name and Trial Design Name). CR-005, CR-006, CR-009, CR-011 and
+  CR-012 each add a migration: run `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
   Every request runs as one local admin user, so every control is visible.
 - **No Docker.** You need Node.js and a local PostgreSQL.
@@ -34,9 +39,10 @@ development and manual testing.
 | Production | Slab Entry | `/robo` |
 | Production | Trial Slab Entry | `/robo/trial` |
 | Production | Slab Records | `/robo/slabs` |
+| Cleaning | Cleaning (Cleaning Check Records - After Production) | `/robo/cleaning` |
 | Reports | Reports | `/robo/reports` |
 | Reports | Downloads | `/robo/downloads` |
-| Setup | Master Lists (Designs, Programs, Tools, Liquids, Powders, Delay Codes) | `/robo/masters` |
+| Setup | Master Lists (Designs, Programs, Tools, Liquids, Powders, Delay Codes, Cleaning Inspection/Points); not for the Robo Operator | `/robo/masters` |
 | Attendance | Attendance | `/robo/attendance` |
 
 ## Prerequisites (once)
@@ -87,7 +93,7 @@ npm run dev
 | `npm run dev` | Start the app on http://localhost:3000 |
 | `npm run build` / `npm start` | Production build / run it |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | The Robo + attendance test suite (`node --test`, 775 tests) |
+| `npm test` | The Robo + attendance test suite (`node --test`, 851 tests) |
 | `npm run db:migrate -- --name <change>` | After editing `prisma/schema.prisma`: create and apply a migration |
 | `npx prisma migrate deploy` | Apply existing migrations to a fresh database |
 | `npm run db:seed` | Seed masters + attendance roster (safe to re-run; upserts only) |

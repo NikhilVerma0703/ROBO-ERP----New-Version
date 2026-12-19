@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { roboGate } from "@/lib/rbac";
+import { roboGate, roboMasterListsGate } from "@/lib/rbac";
 
 // No PATCH here, on purpose. There was one, and it handed the request body to
 // prisma.roboDesign.update() exactly as it arrived, so any Robo session could
@@ -37,6 +37,8 @@ import { roboGate } from "@/lib/rbac";
 export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const refused = await roboGate();
   if (refused) return refused;
+  const notYours = await roboMasterListsGate();
+  if (notYours) return notYours;
   const { id } = await params;
 
   const setups = await prisma.roboBatchRecipe.findMany({ where: { designId: id }, select: { id: true } });

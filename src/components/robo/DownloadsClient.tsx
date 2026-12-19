@@ -6,6 +6,8 @@ import { fmtDurationLong, formatDate, todayStr } from "@/lib/robo/utils";
 import { reportQuery, type ReportMode } from "@/lib/robo/reportQuery";
 import { robotDelayPie } from "@/lib/robo/referenceSheet";
 import { RoboReportFilters, useRoboBatchOptions } from "@/components/robo/RoboReportFilters";
+import { CleaningReport } from "@/components/robo/cleaning/CleaningReport";
+import { REPORT_TITLE } from "@/lib/robo/cleaningReport";
 
 // The Robot Delay pie pulls in Recharts, so it loads only when a Reference Sheet
 // result actually has robot delays — the same next/dynamic pattern the Reports
@@ -86,7 +88,7 @@ const searchBtn =
 const th = "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-500";
 const td = "px-3 py-2 text-sm text-gray-700";
 
-export function DownloadsClient({ slabExports = true }: {
+export function DownloadsClient({ slabExports = true, cleaningReport = false }: {
   /**
    * Is Download Slab Records this login's? Owner, 26 Oct 2026: the Robo
    * operator's Downloads page shows "only Reference Sheet and QC Rejection
@@ -103,6 +105,9 @@ export function DownloadsClient({ slabExports = true }: {
    * component — and there is one — keeps the page it had.
    */
   slabExports?: boolean;
+  /** The Cleaning Check Sheet report (CR-012): the incharge's, hidden and
+   *  refused for the tablet exactly as the card above it is. */
+  cleaningReport?: boolean;
 }) {
   const [mode, setMode] = useState<ReportMode>("ALL");
   const [date, setDate] = useState<string>(todayStr());
@@ -185,7 +190,9 @@ export function DownloadsClient({ slabExports = true }: {
   const hasDelays = (preview?.delayEvents ?? 0) > 0;
 
   return (
-    <div className="max-w-3xl space-y-10">
+    // Every section keeps the reading width but the cleaning sheet, whose nine
+    // columns take the page's.
+    <div className="space-y-10 [&>*]:max-w-3xl">
       {/* ═══ 1. DOWNLOAD SLAB RECORDS ═══════════════════════════════════════ */}
       {/* Renamed only. The filters, the two exports and the query they share are
           untouched — the brief was explicit that this section keeps working
@@ -268,7 +275,22 @@ export function DownloadsClient({ slabExports = true }: {
 
       {slabExports && <hr className="border-gray-200" />}
 
-      {/* ═══ 2. REFERENCE SHEET ═════════════════════════════════════════════ */}
+      {/* ═══ 2. CLEANING CHECK SHEET - AFTER PRODUCTION (CR-012) ════════════ */}
+      {cleaningReport && (
+        <section className="!max-w-none">
+          <CleaningReport heading={
+            <SectionHead
+              icon="🧹"
+              title={REPORT_TITLE}
+              blurb="Find a saved cleaning record by its date and production / design name, view the complete check sheet and download it."
+            />
+          } />
+        </section>
+      )}
+
+      {cleaningReport && <hr className="border-gray-200" />}
+
+      {/* ═══ 3. REFERENCE SHEET ═════════════════════════════════════════════ */}
       {/* ON THE PAGE, NOT IN A FILE. This used to show four figures and put the
           rest — programs and robot delays — in an Excel download, so the two
           things an operator setting up a repeat run actually needs were the two
@@ -392,7 +414,7 @@ export function DownloadsClient({ slabExports = true }: {
 
       <hr className="border-gray-200" />
 
-      {/* ═══ 3. QC REJECTION ANALYSIS ═══════════════════════════════════════ */}
+      {/* ═══ 4. QC REJECTION ANALYSIS ═══════════════════════════════════════ */}
       {/* Read-only, from the QC module. ROBO-LINE FAULTS ONLY: Spillage and
           Pattern Problem in QC Line are the only QC faults counted or shown
           here (owner's decision 2026-09-25) — every other fault is left out so

@@ -8,6 +8,7 @@ import { lastEnteredRows } from "@/lib/robo/registerOrderDb";
 import { slabThicknessFromPlant } from "@/lib/robo/plantSlabThickness";
 import { registerGroupKey, registerOrder } from "@/lib/robo/slabSequence";
 import { registerSequenceById } from "@/lib/robo/slabSequenceDb";
+import { resolveSlabDesigns } from "@/lib/robo/slabDesignsDb";
 import { slabSearchWhere, slabListTake } from "@/lib/robo/slabSearch";
 import { SLAB_COMPLETED, SLAB_IN_PROCESSING } from "@/lib/robo/utils";
 import { roboGate } from "@/lib/rbac";
@@ -16,7 +17,9 @@ import { roboGate } from "@/lib/rbac";
  * GET /api/robo/production
  * Filters (all optional, combinable):
  *   shiftId, date (the production date on the setup, falling back to the
- *   shift's own date — see lib/robo/productionDate.ts), slabNumber, designName,
+ *   shift's own date — see lib/robo/productionDate.ts), slabNumber,
+ *   designName (regular slabs only) and trialDesignName (trial slabs only), see
+ *   lib/robo/slabDesigns.ts,
  *   batchNo (the batch number on the setup the slab was logged against)
  * With no filters the latest 25 records are returned.
  *
@@ -32,11 +35,13 @@ export async function GET(req: NextRequest) {
   const limitParam = Number(sp.get("limit"));
 
   const batchRecipeIds = await resolveBatchRecipeIds(sp.get("batchNo"));
+  const { design, trialDesign } = await resolveSlabDesigns(sp.get("designName"), sp.get("trialDesignName"));
   const { where, hasFilters, bounded } = slabSearchWhere({
     shiftId: sp.get("shiftId"),
     date: sp.get("date"),
     slabNumber: sp.get("slabNumber"),
-    designName: sp.get("designName"),
+    design,
+    trialDesign,
     batchRecipeIds,
   });
 

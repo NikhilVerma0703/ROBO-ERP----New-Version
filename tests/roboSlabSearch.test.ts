@@ -15,9 +15,10 @@ import { productionDateWhere } from "../src/lib/robo/productionDate.ts";
    Batch No. no longer lives on the related setup as a `contains`: the route
    resolves the typed number to the setups it names (batchNo.ts / batchFilter.ts)
    and hands in `batchRecipeIds`, which this narrows on the scalar `batchRecipeId`
-   FK. Design Name is the only filter left on the relation, so the old
+   FK. The design filters are the only ones left on the relation, so the old
    two-writers-one-relation hazard is gone — but the composition still has to
-   hold, and that is what these pin.
+   hold, and that is what these pin. Since CR-013 they are resolved too
+   (slabDesigns.ts), and there are two: regular slabs, and trial slabs.
 
    Production Date is the one to watch: not a column on the slab at all but a
    fallback across two relations, so it arrives as an OR that has to sit BESIDE
@@ -27,6 +28,12 @@ import { productionDateWhere } from "../src/lib/robo/productionDate.ts";
  *  restating productionDateWhere's own shape — that is pinned in its own file. */
 const onDate = (d: string) => productionDateWhere(d)!.OR;
 
+/** A design named in full, and a part of one, as slabDesigns.ts resolves them. */
+const full = (...names: string[]) => ({ names, exact: true });
+const part = (...names: string[]) => ({ names, exact: false });
+const regular = (...names: string[]) => ({ isTrial: false, designName: { in: names } });
+const trial = (...names: string[]) => ({ isTrial: true, designName: { in: names } });
+
 test("no filters searches everything", () => {
   const { where, hasFilters } = slabSearchWhere({});
   assert.deepEqual(where, {});
@@ -34,7 +41,7 @@ test("no filters searches everything", () => {
 });
 
 test("blank and whitespace-only values are not filters", () => {
-  const { where, hasFilters } = slabSearchWhere({ date: "  ", slabNumber: "", designName: null, batchRecipeIds: null });
+  const { where, hasFilters } = slabSearchWhere({ date: "  ", slabNumber: "", design: null, trialDesign: null, batchRecipeIds: null });
   assert.deepEqual(where, {});
   assert.equal(hasFilters, false);
 });
@@ -44,7 +51,18 @@ test("each filter narrows its own column", () => {
   assert.deepEqual(slabSearchWhere({ slabNumber: "140748" }).where, { slabNumber: { contains: "140748" } });
   assert.deepEqual(slabSearchWhere({ shiftId: "shift_1" }).where, { shiftId: "shift_1" });
   assert.deepEqual(slabSearchWhere({ batchRecipeIds: ["r1", "r2"] }).where, { batchRecipeId: { in: ["r1", "r2"] } });
-  assert.deepEqual(slabSearchWhere({ designName: "BANYAN" }).where, { batchRecipe: { designName: { contains: "BANYAN" } } });
+  assert.deepEqual(slabSearchWhere({ design: full("BANYAN") }).where, { batchRecipe: { OR: [regular("BANYAN")] } });
+  assert.deepEqual(slabSearchWhere({ trialDesign: full("BANYAN") }).where, { batchRecipe: { OR: [trial("BANYAN")] } });
+});
+
+test("the two design filters never reach each other's slabs; together they list both", () => {
+  assert.deepEqual(slabSearchWhere({ design: full("BANYAN"), trialDesign: full("AUREATE") }).where, { batchRecipe: { OR: [regular("BANYAN"), trial("AUREATE")] } });
+});
+
+test("a design that matched nothing finds nothing, NOT the whole register", () => {
+  const { where, hasFilters } = slabSearchWhere({ design: part() });
+  assert.deepEqual(where, { batchRecipe: { OR: [regular()] } });
+  assert.equal(hasFilters, true);
 });
 
 test("a batch that matched nothing is an empty-in filter, NOT no filter", () => {
@@ -56,10 +74,10 @@ test("a batch that matched nothing is an empty-in filter, NOT no filter", () => 
 });
 
 test("batch (by id) and design name AND together as separate top-level keys", () => {
-  const { where } = slabSearchWhere({ batchRecipeIds: ["r1"], designName: "BANYAN" });
+  const { where } = slabSearchWhere({ batchRecipeIds: ["r1"], design: full("BANYAN") });
   assert.deepEqual(where, {
     batchRecipeId: { in: ["r1"] },
-    batchRecipe: { designName: { contains: "BANYAN" } },
+    batchRecipe: { OR: [regular("BANYAN")] },
   });
 });
 
@@ -68,13 +86,13 @@ test("all four screen filters compose", () => {
     date: "2026-08-18",
     batchRecipeIds: ["r1", "r2"],
     slabNumber: " 140748 ",
-    designName: " BANYAN ",
+    design: full("BANYAN"),
   });
   assert.deepEqual(where, {
     OR: onDate("2026-08-18"),
     slabNumber: { contains: "140748" },
     batchRecipeId: { in: ["r1", "r2"] },
-    batchRecipe: { designName: { contains: "BANYAN" } },
+    batchRecipe: { OR: [regular("BANYAN")] },
   });
   assert.equal(hasFilters, true);
 });
@@ -83,9 +101,9 @@ test("the date filter sits beside the design filter, not inside it", () => {
   /* Putting the date INTO where.batchRecipe would collapse two independent
      narrowings into one relation filter. Prisma ANDs the top-level keys, so as
      separate keys they narrow each other: "this design, on this date". */
-  const { where } = slabSearchWhere({ date: "2026-08-18", designName: "BANYAN" });
+  const { where } = slabSearchWhere({ date: "2026-08-18", design: full("BANYAN") });
   assert.deepEqual(Object.keys(where).sort(), ["OR", "batchRecipe"]);
-  assert.deepEqual(where.batchRecipe, { designName: { contains: "BANYAN" } });
+  assert.deepEqual(where.batchRecipe, { OR: [regular("BANYAN")] });
   assert.deepEqual(where.OR, onDate("2026-08-18"));
 });
 
@@ -104,12 +122,12 @@ test("the date is the one the operator entered, not the shift's own", () => {
 
 test("string values are trimmed, so a pasted space does not miss every row", () => {
   assert.deepEqual(slabSearchWhere({ slabNumber: "  140748  " }).where, { slabNumber: { contains: "140748" } });
-  assert.deepEqual(slabSearchWhere({ designName: "  BANYAN  " }).where, { batchRecipe: { designName: { contains: "BANYAN" } } });
 });
 
 /* Which filters BOUND the result. A batch resolves to a finite set of setups, a
-   date is a day, a shift is a shift. Slab Number and Design Name are substring
-   `contains` matches, so alone they bound nothing — "1" is most of the register. */
+   date is a day, a shift is a shift, and a design named in full is that design.
+   Slab Number and a part of a design name are substring matches, so alone they
+   bound nothing — "1" is most of the register. */
 
 test("bounded: batch ids, a date or a shift each bound the search", () => {
   assert.equal(slabSearchWhere({ batchRecipeIds: ["r1"] }).bounded, true);
@@ -118,18 +136,24 @@ test("bounded: batch ids, a date or a shift each bound the search", () => {
   assert.equal(slabSearchWhere({ shiftId: "shift_1" }).bounded, true);
 });
 
+test("bounded: a design picked from the list is shown whole, not cut at 500", () => {
+  assert.equal(slabSearchWhere({ design: full("BANYAN") }).bounded, true);
+  assert.equal(slabSearchWhere({ trialDesign: full("BANYAN") }).bounded, true);
+  assert.equal(slabSearchWhere({ design: full("BANYAN"), trialDesign: part("AUREATE") }).bounded, false);
+});
+
 test("bounded: substring filters alone do not, and no filter does not", () => {
   assert.equal(slabSearchWhere({}).bounded, false);
   assert.equal(slabSearchWhere({ slabNumber: "1" }).bounded, false);
-  assert.equal(slabSearchWhere({ designName: "B" }).bounded, false);
-  const both = slabSearchWhere({ slabNumber: "1", designName: "B" });
+  assert.equal(slabSearchWhere({ design: part("BANYAN") }).bounded, false);
+  const both = slabSearchWhere({ slabNumber: "1", design: part("BANYAN") });
   assert.equal(both.hasFilters, true);
   assert.equal(both.bounded, false);
 });
 
 test("bounded: a substring filter combined with a bounded one is bounded", () => {
   assert.equal(slabSearchWhere({ slabNumber: "1", batchRecipeIds: ["r1"] }).bounded, true);
-  assert.equal(slabSearchWhere({ designName: "B", date: "2026-08-18" }).bounded, true);
+  assert.equal(slabSearchWhere({ design: part("BANYAN"), date: "2026-08-18" }).bounded, true);
 });
 
 /* How many rows the list returns — the regression behind "batch 1423 shows 200
