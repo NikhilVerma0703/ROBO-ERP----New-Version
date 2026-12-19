@@ -6,13 +6,13 @@ import {
 } from "./cleaningReport.ts";
 
 /* Millimetres. */
-const PAGE = { w: 297, h: 210, side: 10, top: 10, bottom: 14 };
+export const PAGE = { w: 297, h: 210, side: 10, top: 10, bottom: 14 };
 const WIDTHS = [11, 38, 25, 48, 12, 24, 41, 41, 37];
 const LEFT = WIDTHS.map((_, i) => PAGE.side + WIDTHS.slice(0, i).reduce((a, b) => a + b, 0));
 const RIGHT = PAGE.w - PAGE.side;
-const FLOOR = PAGE.h - PAGE.bottom;
-const PAD = 1.8;
-const LINE = 3.9;
+export const FLOOR = PAGE.h - PAGE.bottom;
+export const PAD = 1.8;
+export const LINE = 3.9;
 /** One photo alone takes the column's width, more stand two by two. */
 const photoBox = (n: number) => (n === 1 ? { w: 33.4, h: 22, perLine: 1 } : { w: 15.9, h: 13, perLine: 2 });
 const GAP = 1.6;
@@ -30,12 +30,10 @@ export function pdfText(text: string): string {
     .replace(/[^\n\x20-\x7E\u00A0-\u00FF]/gu, (c) => c.normalize("NFKD").replace(/[^\x20-\x7E\u00A0-\u00FF]/g, "") || "?");
 }
 
-/** A piece of one column that is never cut in two. */
-interface Piece { h: number; draw: (y: number) => void }
-
-export function cleaningPdf(session: SessionView, photos: ReportPhotos): Uint8Array {
+/** A file with its heading, Date and Production / Design Name, what it is drawn with, and `top`, where the rest begins (also CR-014's). */
+export function startPdf(session: SessionView, title: string) {
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape", compress: true });
-  doc.setProperties({ title: pdfText(`${REPORT_TITLE}, ${showDate(session.date)}, ${session.designName}`), creator: "Pacific ERP" });
+  doc.setProperties({ title: pdfText(`${title}, ${showDate(session.date)}, ${session.designName}`), creator: "Pacific ERP" });
   const color = (hex: string) => `#${hex}`;
   const type = (size: number, hex: string = INK.text, bold = false) => { doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(color(hex)); };
   const rect = (x: number, y: number, w: number, h: number, hex: string) => { doc.setFillColor(color(hex)); doc.rect(x, y, w, h, "F"); };
@@ -43,18 +41,12 @@ export function cleaningPdf(session: SessionView, photos: ReportPhotos): Uint8Ar
   const wrap = (text: string, w: number, size: number, bold = false): string[] => { type(size, INK.text, bold); return doc.splitTextToSize(pdfText(text), w) as string[]; };
   /** One line of text, its baseline set so the line sits in the middle of `h`. */
   const line = (text: string, x: number, y: number, h: number, align: "left" | "center" | "right" = "left") => doc.text(text, x, y + h / 2, { align, baseline: "middle" });
-  const tick = (x: number, y: number, hex: string) => {
-    doc.setDrawColor(color(hex)); doc.setLineWidth(0.55); doc.setLineCap("round");
-    doc.line(x, y, x + 0.9, y + 1); doc.line(x + 0.9, y + 1, x + 2.6, y - 1.3);
-  };
 
   let y = PAGE.top;
-  /** Where the row being drawn begins: an update first on a page has no rule above it. */
-  let rowTop = 0;
 
   /* ── Heading, Date and Production / Design Name ── */
   type(18, INK.black, true);
-  line(REPORT_TITLE, PAGE.w / 2, y, 9, "center");
+  line(title, PAGE.w / 2, y, 9, "center");
   y += 11;
   const name = wrap(session.designName, RIGHT - PAGE.side - 100, 11, true);
   const h = Math.max(8, name.length * 5 + 3);
@@ -66,7 +58,35 @@ export function cleaningPdf(session: SessionView, photos: ReportPhotos): Uint8Ar
   type(11, INK.black, true);
   line(showDate(session.date), PAGE.side + 31, y, h, "center");
   name.forEach((t, i) => line(t, PAGE.side + 103, y + (h - name.length * 5) / 2 + i * 5, 5));
-  y += h + 4;
+  return { doc, color, type, rect, frame, wrap, line, top: y + h + 4 };
+}
+
+/** The foot of every page, and the file. */
+export function finishPdf(doc: jsPDF, session: SessionView): Uint8Array {
+  const pages = doc.getNumberOfPages();
+  doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(`#${INK.muted}`);
+  const foot = (doc.splitTextToSize(pdfText(`${showDate(session.date)}, ${session.designName}`), 200) as string[])[0];
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(`#${INK.muted}`);
+    doc.text(foot, PAGE.side, PAGE.h - 7.5, { align: "left", baseline: "middle" });
+    doc.text(`Page ${i} of ${pages}`, RIGHT, PAGE.h - 7.5, { align: "right", baseline: "middle" });
+  }
+  return new Uint8Array(doc.output("arraybuffer"));
+}
+
+/** A piece of one column that is never cut in two. */
+interface Piece { h: number; draw: (y: number) => void }
+
+export function cleaningPdf(session: SessionView, photos: ReportPhotos): Uint8Array {
+  const { doc, color, type, rect, frame, wrap, line, top } = startPdf(session, REPORT_TITLE);
+  const tick = (x: number, y: number, hex: string) => {
+    doc.setDrawColor(color(hex)); doc.setLineWidth(0.55); doc.setLineCap("round");
+    doc.line(x, y, x + 0.9, y + 1); doc.line(x + 0.9, y + 1, x + 2.6, y - 1.3);
+  };
+  let y = top;
+  /** Where the row being drawn begins: an update first on a page has no rule above it. */
+  let rowTop = 0;
 
   /* ── The seven cards ── */
   const gap = 3, w = (RIGHT - PAGE.side - 6 * gap) / 7;
@@ -189,14 +209,5 @@ export function cleaningPdf(session: SessionView, photos: ReportPhotos): Uint8Ar
     y += tall;
   }
 
-  /* ── The foot of every page ── */
-  const pages = doc.getNumberOfPages();
-  const foot = wrap(`${showDate(session.date)}, ${session.designName}`, 200, 8)[0];
-  for (let i = 1; i <= pages; i++) {
-    doc.setPage(i);
-    type(8, INK.muted);
-    line(foot, PAGE.side, PAGE.h - 10, 5);
-    line(`Page ${i} of ${pages}`, RIGHT, PAGE.h - 10, 5, "right");
-  }
-  return new Uint8Array(doc.output("arraybuffer"));
+  return finishPdf(doc, session);
 }

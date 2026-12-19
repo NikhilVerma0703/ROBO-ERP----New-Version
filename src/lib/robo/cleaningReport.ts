@@ -48,9 +48,9 @@ export function reportKpis(points: readonly PointView[]): ReportKpi[] {
 }
 
 /** "Cleaning-Check-Sheet_2026-12-02_GLENCOE.pdf" */
-export function reportFileName(s: Pick<SessionView, "date" | "designName">, extension: string): string {
+export function reportFileName(s: Pick<SessionView, "date" | "designName">, extension: string, report = "Cleaning-Check-Sheet"): string {
   const design = s.designName.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "record";
-  return `Cleaning-Check-Sheet_${s.date}_${design}.${extension}`;
+  return `${report}_${s.date}_${design}.${extension}`;
 }
 
 /** Width and height that fit a box, never larger than the box, the photo's shape kept. */

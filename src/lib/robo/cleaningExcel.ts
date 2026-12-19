@@ -7,27 +7,28 @@ import {
 
 /** In characters, the unit Excel sets a column by. */
 const WIDTHS = [7, 27, 16, 34, 8, 14, 30, 30, 34];
-const N = WIDTHS.length;
 /** Photos in the last column, in pixels: one alone takes its width, more stand two by two. */
 const GAP = 6;
 const photoBox = (n: number) => (n === 1 ? { w: 230, h: 130, perLine: 1 } : { w: 112, h: 84, perLine: 2 });
 const PT = 0.75; // points in a pixel
 const EMU = 9525; // Excel's drawing unit, in a pixel
-const MAX_ROW = 400; // points; Excel allows 409
+export const MAX_ROW = 400; // points; Excel allows 409
 
-const fill = (argb: string): ExcelJS.Fill => ({ type: "pattern", pattern: "solid", fgColor: { argb: `FF${argb}` } });
+export const fill = (argb: string): ExcelJS.Fill => ({ type: "pattern", pattern: "solid", fgColor: { argb: `FF${argb}` } });
 const ink = (argb: string) => ({ argb: `FF${argb}` });
 const thin = { style: "thin" as const, color: ink(INK.line) };
-const BOX: Partial<ExcelJS.Borders> = { top: thin, bottom: thin, left: thin, right: thin };
-const font = (size: number, color: string = INK.text, bold = false): Partial<ExcelJS.Font> => ({ name: "Calibri", size, bold, color: ink(color) });
+export const BOX: Partial<ExcelJS.Borders> = { top: thin, bottom: thin, left: thin, right: thin };
+export const font = (size: number, color: string = INK.text, bold = false): Partial<ExcelJS.Font> => ({ name: "Calibri", size, bold, color: ink(color) });
 
 /** How many lines a text takes in a column, wrapped the way Excel will. */
-const linesOf = (text: string, width: number) => text.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 1.12) / (width - 2))), 0);
+export const linesOf = (text: string, width: number) => text.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 1.12) / (width - 2))), 0);
 
-export async function cleaningExcel(session: SessionView, photos: ReportPhotos): Promise<Uint8Array> {
+/** A sheet with its heading, Date and Production / Design Name, and `next`, the first row under them (also CR-014's). */
+export function startSheet(session: SessionView, title: string, name: string, widths: readonly number[]) {
+  const N = widths.length;
   const wb = new ExcelJS.Workbook();
   wb.creator = "Pacific ERP";
-  const ws = wb.addWorksheet("Cleaning Check Sheet", {
+  const ws = wb.addWorksheet(name, {
     views: [{ showGridLines: false }],
     pageSetup: {
       paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true,
@@ -35,7 +36,7 @@ export async function cleaningExcel(session: SessionView, photos: ReportPhotos):
     },
     headerFooter: { oddFooter: `&L${showDate(session.date)}, ${session.designName.replace(/&/g, "&&")}&RPage &P of &N` },
   });
-  WIDTHS.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
 
   let r = 1;
   /** Merges a range and styles every cell of it, so the borders close. */
@@ -48,7 +49,7 @@ export async function cleaningExcel(session: SessionView, photos: ReportPhotos):
   const side: Partial<ExcelJS.Alignment> = { ...middle, horizontal: "left", indent: 1 };
 
   /* ── Heading, Date and Production / Design Name ── */
-  block(r, 1, r, N, REPORT_TITLE, { font: font(20, INK.black, true), alignment: { horizontal: "center", vertical: "middle" } });
+  block(r, 1, r, N, title, { font: font(20, INK.black, true), alignment: { horizontal: "center", vertical: "middle" } });
   ws.getRow(r++).height = 36;
   const key = { font: font(11, INK.white, true), fill: fill(INK.brand), border: BOX, alignment: { ...middle, horizontal: "center" as const } };
   const value = { font: font(12, INK.black, true), border: BOX, alignment: side };
@@ -58,6 +59,15 @@ export async function cleaningExcel(session: SessionView, photos: ReportPhotos):
   block(r, 5, r, N, session.designName, value);
   ws.getRow(r++).height = 24;
   ws.getRow(r++).height = 8;
+  return { wb, ws, block, next: r };
+}
+
+export const bytesOf = async (wb: ExcelJS.Workbook): Promise<Uint8Array> => new Uint8Array(await wb.xlsx.writeBuffer());
+
+export async function cleaningExcel(session: SessionView, photos: ReportPhotos): Promise<Uint8Array> {
+  const { wb, ws, block, next } = startSheet(session, REPORT_TITLE, "Cleaning Check Sheet", WIDTHS);
+  const N = WIDTHS.length, middle: Partial<ExcelJS.Alignment> = { vertical: "middle", wrapText: true };
+  let r = next;
 
   /* ── The seven cards ── */
   const at = [[1, 2], [3, 3], [4, 4], [5, 6], [7, 7], [8, 8], [9, 9]];
@@ -144,5 +154,5 @@ export async function cleaningExcel(session: SessionView, photos: ReportPhotos):
     return end + 1;
   }
 
-  return new Uint8Array(await wb.xlsx.writeBuffer());
+  return bytesOf(wb);
 }

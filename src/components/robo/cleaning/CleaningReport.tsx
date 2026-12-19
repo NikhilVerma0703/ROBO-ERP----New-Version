@@ -3,6 +3,7 @@
  * Downloads → Cleaning Check Sheet - After Production (CR-012), the incharge's:
  * find a saved record by its Date and Production / Design Name, read the whole
  * sheet, take it as Excel or PDF, or open it on the Cleaning page to correct it.
+ * Each of the two remarks cards also gives its own remarks as a file (CR-014).
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui";
@@ -12,19 +13,17 @@ import { CleaningSection, readOnlyActions } from "./CleaningSection";
 import { DesignNameField } from "./DesignNameField";
 import { PhotoDialog } from "./dialogs";
 import { stampText } from "./parts";
+import { RemarksDownloads, UNREACHABLE, fileButton as btn, reportQuery as query, saveReport, type ReportFormat } from "./reportFiles";
 
-const UNREACHABLE = "The server could not be reached. Check the connection and try again.";
 const label = "mb-1 block text-sm font-medium text-gray-700";
 const box = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none";
-const btn = "rounded-lg px-5 py-2.5 text-sm font-semibold tracking-wide text-white transition disabled:cursor-not-allowed disabled:opacity-50";
-const query = (date: string, design: string) => new URLSearchParams({ date, design }).toString();
 
 export function CleaningReport({ heading }: { heading: ReactNode }) {
   const [saved, setSaved] = useState<{ date: string; designName: string }[] | null>(null);
   const [date, setDate] = useState("");
   const [design, setDesign] = useState("");
   const [sheet, setSheet] = useState<SessionView | null>(null);
-  const [busy, setBusy] = useState<"search" | "excel" | "pdf" | null>(null);
+  const [busy, setBusy] = useState<"search" | ReportFormat | null>(null);
   const [error, setError] = useState("");
   const [photo, setPhoto] = useState<{ point: PointView; photo: CleaningPhotoView } | null>(null);
 
@@ -72,19 +71,10 @@ export function CleaningReport({ heading }: { heading: ReactNode }) {
     setBusy(null);
   };
 
-  const download = async (format: "excel" | "pdf") => {
+  const download = async (format: ReportFormat) => {
     if (!sheet) return;
     setBusy(format); setError("");
-    try {
-      const res = await fetch(`/api/robo/exports/cleaning?${query(sheet.date, sheet.designName)}&format=${format}`, { cache: "no-store" });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "The file could not be made. Try again.");
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (e) { setError(e instanceof TypeError ? UNREACHABLE : (e as Error).message); }
+    setError(await saveReport(sheet.date, sheet.designName, format));
     setBusy(null);
   };
 
@@ -136,6 +126,7 @@ export function CleaningReport({ heading }: { heading: ReactNode }) {
           {/* In a div of its own: its full-screen list must not take the stack's margin. */}
           <div>
             <CleaningKpis points={sheet.points} record={`${showDate(sheet.date)}, ${sheet.designName}`}
+              remarksTools={(id, none) => <RemarksDownloads date={sheet.date} design={sheet.designName} remarks={id} none={none} />}
               onGoTo={(key) => requestAnimationFrame(() => document.getElementById(`cleaning-${key}`)?.scrollIntoView({ behavior: "smooth", block: "center" }))} />
           </div>
           {bySection(sheet.points).map((s, i) => (

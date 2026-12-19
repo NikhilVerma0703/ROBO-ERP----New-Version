@@ -1,6 +1,6 @@
 "use client";
 /** Second subsection: the seven figures, each opening the records it counts (CR-011). */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   COMPLETED, MAINTENANCE, PRODUCTION, bySection, cleaningKpis, pointsOfKpi, remarkOf, statusOf,
   type KpiId, type PointView, type RemarkKind,
@@ -11,11 +11,13 @@ interface KpiCard { id: KpiId; label: string; value: string; bar: string; number
 
 const remarkKind = (id: KpiId): RemarkKind | null => (id === "maintenance" ? MAINTENANCE : id === "production" ? PRODUCTION : null);
 
-export function CleaningKpis({ points, record, onGoTo }: {
+export function CleaningKpis({ points, record, onGoTo, remarksTools }: {
   points: readonly PointView[];
   /** "02 Dec 2026, GLENCOE", or "" while no record is chosen. */
   record: string;
   onGoTo: (pointKey: string) => void;
+  /** What stands above the records of the two remarks cards: the report's downloads (CR-014). */
+  remarksTools?: (id: "maintenance" | "production", none: boolean) => ReactNode;
 }) {
   const [open, setOpen] = useState<KpiId | null>(null);
   const k = cleaningKpis(points);
@@ -48,6 +50,7 @@ export function CleaningKpis({ points, record, onGoTo }: {
       </div>
       {shown && (
         <Dialog title={`${shown.label}: ${shown.value}`} sub={record} onClose={() => setOpen(null)}>
+          {(shown.id === "maintenance" || shown.id === "production") && remarksTools?.(shown.id, k[shown.id] === 0)}
           {shown.id === "percent"
             ? <SectionProgress points={points} />
             : <KpiRecords id={shown.id} points={pointsOfKpi(points, shown.id)} onGoTo={(key) => { setOpen(null); onGoTo(key); }} />}
