@@ -26,9 +26,11 @@ development and manual testing.
   as a page), CR-012 (Cleaning: the points become a Master List, the incharge
   can edit and clear rows, operators finish one record before the next, and the
   check sheet downloads as Excel and PDF), CR-013 (Master Lists is hidden from
-  the Robo Operator; Slab Records filters by Design Name and Trial Design Name)
-  and CR-014 (the Cleaning report's maintenance and production remarks each
-  download on their own). CR-005, CR-006, CR-009, CR-011 and CR-012 each add a migration: run `npx prisma migrate deploy`.
+  the Robo Operator; Slab Records filters by Design Name and Trial Design Name),
+  CR-014 (the Cleaning report's maintenance and production remarks each
+  download on their own) and CR-015 (Daily Activities, shared with Chromia:
+  what each operator worked on, with times held to Attendance). CR-005, CR-006,
+  CR-009, CR-011, CR-012 and CR-015 each add a migration: run `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
   Every request runs as one local admin user, so every control is visible.
 - **No Docker.** You need Node.js and a local PostgreSQL.
@@ -45,6 +47,7 @@ development and manual testing.
 | Reports | Downloads | `/robo/downloads` |
 | Setup | Master Lists (Designs, Programs, Tools, Liquids, Powders, Delay Codes, Cleaning Inspection/Points); not for the Robo Operator | `/robo/masters` |
 | Attendance | Attendance | `/robo/attendance` |
+| Daily Activities | Daily Activities | `/robo/daily-activities` |
 
 ## Prerequisites (once)
 
@@ -94,7 +97,7 @@ npm run dev
 | `npm run dev` | Start the app on http://localhost:3000 |
 | `npm run build` / `npm start` | Production build / run it |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | The Robo + attendance test suite (`node --test`, 858 tests) |
+| `npm test` | The Robo + attendance test suite (`node --test`, 878 tests) |
 | `npm run db:migrate -- --name <change>` | After editing `prisma/schema.prisma`: create and apply a migration |
 | `npx prisma migrate deploy` | Apply existing migrations to a fresh database |
 | `npm run db:seed` | Seed masters + attendance roster (safe to re-run; upserts only) |

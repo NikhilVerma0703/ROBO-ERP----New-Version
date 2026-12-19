@@ -29,7 +29,7 @@ test("Master Lists is the Robo Incharge's and above, never the Robo Operator's",
 
 test("an operator's sidebar has no Master Lists, no empty Setup heading, and everything else", () => {
   const nav = roboNav({ masterLists: false });
-  assert.deepEqual(navHrefs(nav), ["/robo", "/robo/trial", "/robo/slabs", "/robo/cleaning", "/robo/reports", "/robo/downloads", "/robo/attendance"]);
+  assert.deepEqual(navHrefs(nav), ["/robo", "/robo/trial", "/robo/slabs", "/robo/cleaning", "/robo/reports", "/robo/downloads", "/robo/attendance", "/robo/daily-activities"]);
   assert.equal(nav.kind === "sections" && nav.blocks.some((b) => b.label === "Setup"), false);
   assert.match(src("src/components/Shell.tsx"), /roboNav\(\{ masterLists: await mayOpenMasterLists\(\) \}\)/);
 });

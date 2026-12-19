@@ -225,7 +225,7 @@ test("the sidebar has a Cleaning section of its own", () => {
   const nav = roboNav({ masterLists: true });
   assert.equal(nav.kind, "sections");
   if (nav.kind !== "sections") return;
-  assert.deepEqual(nav.blocks.map((b) => b.label), ["Production", "Cleaning", "Reports", "Setup", "Attendance"]);
+  assert.deepEqual(nav.blocks.map((b) => b.label), ["Production", "Cleaning", "Reports", "Setup", "Attendance", "Daily Activities"]); // CR-015
   assert.deepEqual(nav.blocks[1].items.map((i) => [i.label, i.href]), [["Cleaning", "/robo/cleaning"]]);
   assert.ok(existsSync(join(ROOT, "src/app/robo/cleaning/page.tsx")));
 });

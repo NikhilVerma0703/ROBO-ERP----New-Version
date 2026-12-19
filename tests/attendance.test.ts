@@ -580,7 +580,7 @@ test("the table and the spreadsheet are filled by the same query", () => {
   assert.equal((s.match(/await filteredRows\(f, today\)/g) ?? []).length, 2);
 });
 
-test("Attendance is the last row of Robo's navigation, and the one before Orders in Chromia's", () => {
+test("Attendance and then Daily Activities are the last rows of Robo's navigation", () => {
   // The sidebar's rows live in lib/navModel.ts; Nav.tsx only draws them.
   const nav = src("lib/navModel.ts");
   const lastOf = (name: string) => {
@@ -588,9 +588,9 @@ test("Attendance is the last row of Robo's navigation, and the one before Orders
     assert.ok(start >= 0, `${name} not found`);
     const block = nav.slice(start, nav.indexOf("];", start));
     const hrefs = [...block.matchAll(/href: "([^"]+)"/g)].map((m) => m[1]);
-    return hrefs[hrefs.length - 1];
+    return hrefs.slice(-2);
   };
-  assert.equal(lastOf("ROBO_ITEMS"), "/robo/attendance");
+  assert.deepEqual(lastOf("ROBO_ITEMS"), ["/robo/attendance", "/robo/daily-activities"]); // CR-015
   // STANDALONE (Robo ERP): the CHROMIA_ITEMS half of this test, and the next
   // test in the ERP ("the Chromia swipe order ends on Orders, right after
   // Attendance"), checked Chromia's own navigation, which is not part of Robo
