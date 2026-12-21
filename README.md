@@ -32,9 +32,11 @@ development and manual testing.
   what each operator worked on, with times held to Attendance), CR-016 (its
   table redesigned, + Add Operator there too, and S.No. in Attendance) and
   CR-017 (it was checked again against its specification, and corrected),
-  CR-018 (a Date field, earlier dates for the In-Charge, and Downloads there) and
-  CR-019 (only the operators marked in on the date are listed, and the table in
-  neutral greys with larger names). CR-005,
+  CR-018 (a Date field, earlier dates for the In-Charge, and Downloads there),
+  CR-019 (a shift belongs to the date of its In-Time, and the table in neutral
+  greys with larger names) and CR-020 (every operator listed, last night's
+  shift under the table for the hours after midnight, and Output /
+  Productivity). CR-005,
   CR-006, CR-009, CR-011, CR-012 and CR-015 each add a migration: run
   `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
