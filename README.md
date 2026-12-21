@@ -28,9 +28,13 @@ development and manual testing.
   check sheet downloads as Excel and PDF), CR-013 (Master Lists is hidden from
   the Robo Operator; Slab Records filters by Design Name and Trial Design Name),
   CR-014 (the Cleaning report's maintenance and production remarks each
-  download on their own) and CR-015 (Daily Activities, shared with Chromia:
-  what each operator worked on, with times held to Attendance). CR-005, CR-006,
-  CR-009, CR-011, CR-012 and CR-015 each add a migration: run `npx prisma migrate deploy`.
+  download on their own), CR-015 (Daily Activities, shared with Chromia:
+  what each operator worked on, with times held to Attendance), CR-016 (its
+  table redesigned, + Add Operator there too, and S.No. in Attendance) and
+  CR-017 (it was checked again against its specification, and corrected) and
+  CR-018 (a Date field, earlier dates for the In-Charge, and Downloads there). CR-005,
+  CR-006, CR-009, CR-011, CR-012 and CR-015 each add a migration: run
+  `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
   Every request runs as one local admin user, so every control is visible.
 - **No Docker.** You need Node.js and a local PostgreSQL.
@@ -97,7 +101,8 @@ npm run dev
 | `npm run dev` | Start the app on http://localhost:3000 |
 | `npm run build` / `npm start` | Production build / run it |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | The Robo + attendance test suite (`node --test`, 878 tests) |
+| `npm test` | The Robo + attendance test suite (`node --test`, 889 tests) |
+| `npm run test:activities` | The Daily Activities check through its API (68 checks, the same file as Chromia ERP's). It writes rows, so it refuses any database not named `*_test`: set `DATABASE_URL` to one first |
 | `npm run db:migrate -- --name <change>` | After editing `prisma/schema.prisma`: create and apply a migration |
 | `npx prisma migrate deploy` | Apply existing migrations to a fresh database |
 | `npm run db:seed` | Seed masters + attendance roster (safe to re-run; upserts only) |

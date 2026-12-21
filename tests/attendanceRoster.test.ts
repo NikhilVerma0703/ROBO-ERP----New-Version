@@ -131,9 +131,20 @@ test("the three operator actions are all still there", () => {
   assert.match(s, /head === "operators" && !id/);     // GET + POST (add)
   assert.match(s, /attendanceOperator\.update/);       // PATCH (rename)
   assert.match(s, /attendanceOperator\.delete/);       // DELETE (remove)
-  const page = src("components/attendance/AttendanceClient.tsx");
+  const panel = src("components/attendance/OperatorManager.tsx");
   for (const label of [">Add<", ">Rename<", ">Remove<"]) {
-    assert.ok(page.includes(label), `the page offers ${label.replace(/[<>]/g, "")}`);
+    assert.ok(panel.includes(label), `the panel offers ${label.replace(/[<>]/g, "")}`);
+  }
+});
+
+test("+ Add Operator is the one panel on both pages, for a login that may keep the list", () => {
+  // Attendance and (19 Dec 2026) Daily Activities. A second panel, or a second
+  // rule about who sees it, is how the two pages would come to disagree.
+  for (const p of ["components/attendance/AttendanceClient.tsx", "components/daily-activities/DailyActivitiesClient.tsx"]) {
+    const s = src(p);
+    assert.match(s, /import \{ OperatorManager, type Operator \} from "@\/components\/attendance\/OperatorManager";/, p);
+    assert.match(s, /\{rights\.roster && \(\s*<button type="button" onClick=\{\(\) => setManaging\(\(v\) => !v\)\} className=\{btnGhost\}>\s*\{managing \? "Done" : "\+ Add Operator"\}/, p);
+    assert.match(s, /\{rights\.roster && managing && /, p);
   }
 });
 
@@ -143,4 +154,15 @@ test("renaming does not reorder: a rename cannot even name sortOrder", () => {
   // in the list they sit.
   const s = src("lib/attendance/server.ts");
   assert.match(s, /const data: \{ name\?: string; isActive\?: boolean \} = \{\};/);
+});
+
+/* ── S.No. ─────────────────────────────────────────────────────────── */
+
+test("the register numbers the operators, one number each however many lines they have", () => {
+  const page = src("components/attendance/AttendanceClient.tsx");
+  assert.match(page, /\["S\.No\.", "Operator Name", "Line", "In-Time", "Out-Time", "Total Working Hours", "Action"\]/);
+  assert.match(page, /const serialNo = \(r: DayRow\) => \(numbered\.has\(r\.operatorId\) \? "" : numbered\.add\(r\.operatorId\)\.size\);/);
+  // Every line an operator can have asks for it: last night's shift, a leave
+  // above or below, and the line itself. The first of them gets it.
+  assert.equal((page.match(/serialNo\(r\)/g) ?? []).length, 4);
 });

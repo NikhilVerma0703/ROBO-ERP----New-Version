@@ -11,6 +11,7 @@
     "start": "cross-env TZ=UTC next start",
     "typecheck": "tsc --noEmit",
     "test": "cross-env TZ=UTC node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.ts",
+    "test:activities": "cross-env TZ=UTC tsx --env-file=.env --require ./scripts/workflow/stub-next.cjs --require ./scripts/workflow/attendance-stub.cjs scripts/workflow/daily-activities-check.ts",
     "postinstall": "prisma generate",
     "prisma:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",

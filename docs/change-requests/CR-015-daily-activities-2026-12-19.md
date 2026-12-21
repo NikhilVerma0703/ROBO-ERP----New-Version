@@ -3,6 +3,7 @@
 **Status:** implemented and verified (details below). Shared with Chromia ERP: the same change is the Chromia round of 19 Dec 2026, change 1 (`docs/chromia-round-19-12-2026.md` in that repo).
 **Database change:** migration `0008_daily_activities`, two new tables. Nothing existing is altered.
 **Builds on:** the Attendance register, which it reads and does not change.
+**Since then:** CR-016 redesigned the table, renamed the ERP column to Line, and added + Add Operator.
 
 ## What was asked
 
@@ -27,11 +28,11 @@
 | Night shift | On the date it started, on the page until the end of the day it ended | As usual; times after midnight say so |
 | Two shifts in a day | Both in the one row | Each shift has its own activities; remarks are one per date |
 
-- **Today only, for everybody.** There is no date picker and no past-day view yet.
+- **Today only, for everybody.** There is no date picker and no past-day view yet. (Since CR-018 the Plant In-Charge and above may pick an earlier date; the tablet still has today only.)
 - **Attendance is read, never copied.** A correction in Attendance carries through. A saved time that no longer fits stays, with a note asking for Edit.
 - **Breaks** can be left out: a later Time From may be moved on. Part of the shift with nothing entered is a reminder, not a refusal.
 - **Two people at once:** a screen opened before somebody else's save is refused and offers the latest.
-- **Times** are shown as 06:15 AM. Typing is digits only, with AM or PM worked out and changeable.
+- **Times are on the 24-hour clock**, shown and typed as in Attendance: 12:00, 13:00, 22:00, 00:00 (owner, later the same day: "Remove the AM & PM option"). Typing is digits only, and a time is taken as typed: 0200 is 02:00, never 14:00.
 - The page reads again every 20 seconds while it is on screen.
 - **Limits:** 300 characters for a description, 1000 for remarks, 20 activities in a shift.
 
@@ -41,7 +42,7 @@
 - `src/lib/daily-activities/activities.ts`: the rules, with no database and no clock.
 - `src/lib/daily-activities/server.ts`: the one API handler.
 - `src/components/daily-activities/DailyActivitiesClient.tsx`: the table and the entry.
-- `tests/dailyActivities.test.ts`: 20 tests.
+- `tests/dailyActivities.test.ts`: 21 tests.
 
 **New, Robo's own:** `src/app/robo/daily-activities/page.tsx`, `src/app/api/robo/daily-activities/[...path]/route.ts` (behind `roboGate`), `prisma/migrations/0008_daily_activities`.
 
@@ -52,12 +53,13 @@
 
 ## Verification
 
-- `tsc --noEmit` clean. **`npm test`: 878 / 878** (858 before, plus 20 new). `npm run build` was not run.
+- `tsc --noEmit` clean. **`npm test`: 879 / 879** (858 before, plus 21 new). `npm run build` was not run.
 - **Migrations** 0001–0008 applied cleanly to an empty database. 0008 is applied to the local `robo_erp`, after a backup (`robo_erp-before-0008-2026-12-19.dump`, in the Chromia folder's `db-backups`).
 - **Chromia ERP,** on the same shared code: 39 checks of the API on its test database, and its own suites (see its notes).
 - **In the browser,** both ERPs at once on a throwaway database holding both ERPs' tables (dropped afterwards; `robo_erp` was not used), as the ROBO tablet here:
   - entered in Robo, it showed in the Chromia page already open, without a reload;
   - edited in both at once, the second save was refused and nothing was overwritten;
   - the Out-Time marked in Attendance became the last activity's end;
-  - a night shift 10:00 PM – 06:12 AM, divided at 02:30 AM;
+  - a night shift 22:00 – 06:12, divided at 02:30;
   - desktop, 1024 × 768, 768 × 1024 and phone widths.
+- The change to 24-hour times came after that. It was checked in the browser on Chromia's copy of the same screen file, and here by `npm test`.
