@@ -41,6 +41,10 @@ Before, the two boxes at the top of the Cleaning page only *chose* which record 
 - **Who can do it.** Only the Robo Incharge and above, and the server checks this as well. The operator sees no button, and the server refuses them (403) even if asked directly.
 - **What did not change.** The Downloads link is the same, and the page looks and works as before until Edit Date & Name is pressed.
 
+### 3. Saved records stands out (asked the same day)
+
+The **Saved records** button at the top of the Cleaning page is now bold and filled in the brand colour, as it is pressed after nearly every change. What it does is unchanged: it opens the list of saved records. Edit Date & Name beside it keeps the plain look.
+
 ## Files
 
 **New**
@@ -54,7 +58,7 @@ Before, the two boxes at the top of the Cleaning page only *chose* which record 
 - `src/app/api/robo/exports/cleaning/route.ts`: loads the rows' photos for the remarks files.
 - `src/lib/robo/cleaning.ts`: `moveProblem` and its messages.
 - `src/lib/robo/cleaningDb.ts`: `moveRecord`.
-- `src/components/robo/cleaning/CleaningClient.tsx`: Edit Date & Name.
+- `src/components/robo/cleaning/CleaningClient.tsx`: Edit Date & Name; Saved records bold and highlighted.
 - `tests/cr014CleaningRemarks.test.ts`: the rows' new shape and the tenth column. A record whose 31 rows all hold long remarks may now take up to 7 PDF pages instead of 5, as the remark column is narrower.
 
 ## Verification
@@ -70,4 +74,5 @@ Before, the two boxes at the top of the Cleaning page only *chose* which record 
     - Cancel left everything as it was;
     - the moved record's remarks downloads work under its new Date and Name.
   - **As the operator** (`ROBO_LOCAL_ROLE=ROBO`): no Edit Date & Name button and no Action column. The server refused the change (403) and the remarks downloads (403).
+- **Saved records, in the browser** (local, 1268 px and 524 px wide): bold (700), white on the brand colour, beside Edit Date & Name; no new console errors.
 - **Not tested:** a real sign-in. This app has none; the role was set with `ROBO_LOCAL_ROLE`. There is no linter set up in this project.

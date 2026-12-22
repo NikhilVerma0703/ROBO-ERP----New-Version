@@ -507,7 +507,8 @@ export function CleaningClient({ master, incharge }: {
                 <button type="button" onClick={() => { setRenameError(""); setRenaming({ date: session.date, designName: session.designName }); }}
                   className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">Edit Date &amp; Name</button>
               )}
-              <button type="button" onClick={() => setRecords(true)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">Saved records</button>
+              {/* Pressed after nearly every change, so it stands out (CR-022). */}
+              <button type="button" onClick={() => setRecords(true)} className="rounded-lg bg-brand px-5 py-2 text-sm font-bold text-white shadow-md ring-2 ring-brand/30 transition hover:bg-brand/90">Saved records</button>
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
