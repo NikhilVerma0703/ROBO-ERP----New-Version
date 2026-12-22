@@ -15,13 +15,17 @@
  * CR-012: an operator cannot fill a new record while an earlier one is
  * unfinished, and the incharge has Edit and Clear on every row. Both are the
  * server's to enforce; the page only shows them.
+ *
+ * CR-022: on a saved record the incharge can also put right its own Date and
+ * Production / Design Name. "Edit Date & Name" turns the two boxes from
+ * opening a record into correcting the open one, until Save or Cancel.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toast } from "@/components/Toast";
 import { PhotoEditor, type PhotoEdits } from "@/components/robo/trial/PhotoEditor";
 import { DESIGN_SUGGESTIONS } from "@/lib/robo/design-presets";
 import {
-  FINISH_FIRST, bySection, designKeyOf, emptySession, pointSaveProblem, sessionProblem, showDate, stampOf,
+  FINISH_FIRST, RECORD_SAME, bySection, cleanDesignName, designKeyOf, emptySession, moveProblem, pointSaveProblem, sessionProblem, showDate, stampOf,
   type CleaningPhotoView, type MasterPoint, type OperatorRef, type PointView, type SessionView, type UnfinishedView,
 } from "@/lib/robo/cleaning";
 import { CleaningKpis } from "./CleaningKpis";
@@ -82,6 +86,11 @@ export function CleaningClient({ master, incharge }: {
   const [blocked, setBlocked] = useState<UnfinishedView[]>([]);
   const [flash, setFlash] = useState<string | null>(null);
 
+  /** The incharge correcting the open record's own Date and Name (CR-022): what the two boxes hold meanwhile. */
+  const [renaming, setRenaming] = useState<{ date: string; designName: string } | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState("");
+
   const [history, setHistory] = useState<string | null>(null);
   /** The row open in the incharge's Edit or Clear. */
   const [acting, setActing] = useState<{ kind: "edit" | "clear"; pointKey: string } | null>(null);
@@ -128,6 +137,8 @@ export function CleaningClient({ master, incharge }: {
     setDate(nextDate);
     setDesign(nextDesign);
     setLoadError("");
+    setRenaming(null);
+    setRenameError("");
     setHistory(null);
     setViewing(null);
     setActing(null);
@@ -189,8 +200,9 @@ export function CleaningClient({ master, incharge }: {
 
   /* Design names to pick from: first every name entered on a cleaning record
      before, then the Designs master list and the reference sheet's designs. Read
-     again when a record is first saved, so its name is there for the next one. */
-  const recordId = session?.startedAt ? session.id : null;
+     again when a record is first saved, so its name is there for the next one,
+     and when its name is corrected. */
+  const recordId = session?.startedAt ? `${session.id}|${session.designName}` : null;
   useEffect(() => {
     const ask = (url: string) => fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     void Promise.all([ask("/api/robo/designs"), ask("/api/robo/cleaning/names")]).then(([masters, used]) => {
@@ -291,6 +303,39 @@ export function CleaningClient({ master, incharge }: {
       if (record === opened.current) fail(UNREACHABLE);
     } finally {
       setSaving(null);
+    }
+  };
+
+  /* ── The incharge's Date and Name correction (CR-022) ────────────── */
+
+  const saveRename = async () => {
+    if (!renaming || !current || renameBusy) return;
+    const to = { date: renaming.date, designName: cleanDesignName(renaming.designName) };
+    const problem = moveProblem(current, to);
+    if (problem === RECORD_SAME) { setRenaming(null); setRenameError(""); return; }
+    if (problem) { setRenameError(problem); return; }
+    setRenameBusy(true);
+    setRenameError("");
+    try {
+      const res = await fetch("/api/robo/cleaning/record", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...current, to }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<CleaningPayload> & { error?: string };
+      if (!res.ok) { setRenameError(data.error ?? "That did not save. Try again."); return; }
+      const name = data.session?.designName ?? to.designName;
+      // What is filled in and not saved goes with the record: the old place emptied
+      // first, as a name corrected in its case or spacing only keeps the same one.
+      const rows = book.rows;
+      writeStore("sessionStorage", draftsKey(current.date, current.designName), null);
+      keepDrafts({ key: draftsKey(to.date, name), rows });
+      say(`Saved as ${showDate(to.date)}, ${name}`);
+      void open(to.date, name);
+    } catch {
+      setRenameError(UNREACHABLE);
+    } finally {
+      setRenameBusy(false);
     }
   };
 
@@ -431,6 +476,8 @@ export function CleaningClient({ master, incharge }: {
   const photo: CleaningPhotoView | null = photoPoint?.photos.find((f) => f.id === viewing?.photoId) ?? null;
   const box = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 shadow-sm transition placeholder:font-normal placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20";
   const heading = "text-base font-semibold text-gray-900";
+  /** The two boxes while they correct the open record rather than open another (CR-022). */
+  const fixing = box.replace("border-gray-300 bg-white", "border-amber-400 bg-amber-50");
   const dateProblem = date ? sessionProblem(date, "x") : null;
 
   const actions: RowActions = {
@@ -455,20 +502,43 @@ export function CleaningClient({ master, incharge }: {
         <section aria-labelledby="cleaning-info" className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 id="cleaning-info" className={heading}>Production Information</h2>
-            <button type="button" onClick={() => setRecords(true)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">Saved records</button>
+            <div className="flex flex-wrap gap-2">
+              {incharge && session?.startedAt && !loading && !renaming && (
+                <button type="button" onClick={() => { setRenameError(""); setRenaming({ date: session.date, designName: session.designName }); }}
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">Edit Date &amp; Name</button>
+              )}
+              <button type="button" onClick={() => setRecords(true)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">Saved records</button>
+            </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
             <div>
               <label htmlFor="cleaning-date" className="mb-1 block text-sm font-medium text-gray-700">Date</label>
-              <input id="cleaning-date" type="date" value={date} min="2000-01-01" max="2099-12-31" className={box} onChange={(e) => void open(e.target.value, design)} />
+              <input id="cleaning-date" type="date" value={renaming ? renaming.date : date} min="2000-01-01" max="2099-12-31" disabled={renameBusy} className={renaming ? fixing : box}
+                onChange={(e) => { if (renaming) { setRenameError(""); setRenaming({ ...renaming, date: e.target.value }); } else void open(e.target.value, design); }} />
             </div>
             <div>
               <label htmlFor="cleaning-design" className="mb-1 block text-sm font-medium text-gray-700">PRODUCTION / DESIGN NAME</label>
-              <DesignNameField id="cleaning-design" value={design} recent={known.recent} names={known.others} className={box} onCommit={(name) => void open(date, name)} />
+              <DesignNameField id="cleaning-design" value={renaming ? renaming.designName : design} recent={known.recent} names={known.others} className={renaming ? fixing : box}
+                onCommit={(name) => { if (renaming) { setRenameError(""); setRenaming({ ...renaming, designName: name }); } else void open(date, name); }} />
             </div>
           </div>
+          {renaming && (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+              <p className="text-sm text-amber-900">
+                Correcting the Date and the Production / Design Name of this saved record. Its rows, status updates, remarks and photos stay with it, and the reports show it under the new Date and Name.
+              </p>
+              {renameError && <p role="alert" className="mt-2 text-sm font-medium text-red-700">{renameError}</p>}
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <button type="button" disabled={renameBusy} onClick={() => { setRenaming(null); setRenameError(""); }}
+                  className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-60">Cancel</button>
+                <button type="button" disabled={renameBusy} onClick={() => void saveRename()}
+                  className="rounded-lg bg-brand px-6 py-2 text-sm font-medium text-white transition hover:bg-brand/90 disabled:opacity-60">{renameBusy ? "Saving…" : "Save changes"}</button>
+              </div>
+            </div>
+          )}
           <p className="mt-3 text-sm text-gray-600" aria-live="polite">
-            {loading ? "Loading the cleaning record…"
+            {renaming ? null
+              : loading ? "Loading the cleaning record…"
               : loadError ? <span className="text-red-600">{loadError} <button type="button" onClick={() => void open(date, design)} className="font-medium underline">Try again</button></span>
               : !session ? (dateProblem || !date ? "Pick the date." : "Enter the Production / Design Name to open its cleaning record.")
               : blocked.length ? null

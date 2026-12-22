@@ -4,7 +4,7 @@ import { readSession } from "@/lib/robo/cleaningDb";
 import { cleaningExcel } from "@/lib/robo/cleaningExcel";
 import { cleaningPdf } from "@/lib/robo/cleaningPdf";
 import { reportPhotos } from "@/lib/robo/cleaningPhotos";
-import { REMARK_REPORTS, isRemarkReport, remarkRows } from "@/lib/robo/cleaningRemarks";
+import { REMARK_REPORTS, isRemarkReport, remarkPoints } from "@/lib/robo/cleaningRemarks";
 import { cleaningRemarksExcel } from "@/lib/robo/cleaningRemarksExcel";
 import { cleaningRemarksPdf } from "@/lib/robo/cleaningRemarksPdf";
 import { reportFileName } from "@/lib/robo/cleaningReport";
@@ -12,8 +12,9 @@ import { reportFileName } from "@/lib/robo/cleaningReport";
 /**
  * GET /api/robo/exports/cleaning?date=&design=&format=excel|pdf: the Cleaning
  * Check Sheet of one record as a file, its photos in it (CR-012). With
- * `remarks=maintenance|production`, only the remarks of that kind (CR-014). The
- * incharge's, like every export under /api/robo/exports.
+ * `remarks=maintenance|production`, only the remarks of that kind (CR-014),
+ * each with its point's photos (CR-022). The incharge's, like every export
+ * under /api/robo/exports.
  */
 export async function GET(req: Request) {
   const refused = await roboGate();
@@ -31,8 +32,11 @@ export async function GET(req: Request) {
   const pdf = format === "pdf";
   let file: Uint8Array, name: string | undefined;
   if (isRemarkReport(remarks)) {
-    if (!remarkRows(session, remarks).length) return Response.json({ error: `No remarks for ${remarks} were saved on that record.` }, { status: 404 });
-    file = pdf ? cleaningRemarksPdf(session, remarks) : await cleaningRemarksExcel(session, remarks);
+    const points = remarkPoints(session, remarks);
+    if (!points.length) return Response.json({ error: `No remarks for ${remarks} were saved on that record.` }, { status: 404 });
+    // The photos of the rows in the file only.
+    const photos = await reportPhotos({ ...session, points });
+    file = pdf ? cleaningRemarksPdf(session, remarks, photos) : await cleaningRemarksExcel(session, remarks, photos);
     name = REMARK_REPORTS[remarks].file;
   } else {
     const photos = await reportPhotos(session);

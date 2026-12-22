@@ -424,3 +424,25 @@ export function placeLines<T extends { date: string; time: string; at: Date | nu
 }
 
 export const NOTHING_TO_CLEAR = "Nothing is recorded on this row.";
+
+/* ── The incharge's correction of a record's Date and Name (CR-022) ── */
+
+/** Which record: its Date and Production / Design Name. */
+export interface RecordRef { date: string; designName: string }
+
+export const RECORD_SAME = "The Date and the Production / Design Name are as saved: nothing to change.";
+export const RECORD_GONE = "This record was moved or cleared meanwhile. Reload the page.";
+export const recordTaken = (to: RecordRef) =>
+  `A cleaning record for ${showDate(to.date)}, ${to.designName} is saved already. Choose another date or name, or open that record from Saved records to correct it there.`;
+export const RECORD_CLEARED_THERE = "That date and name belong to a record whose rows were all cleared, and they stay with it. Choose another date or name.";
+
+/**
+ * What is wrong with moving the record `from` to the Date and Name `to`, before
+ * the database is asked. A name that differs in case or spacing only is the
+ * same record's, so it can be put right too.
+ */
+export function moveProblem(from: RecordRef, to: { date: unknown; designName: unknown }): string | null {
+  const problem = sessionProblem(to.date, to.designName);
+  if (problem) return problem;
+  return to.date === from.date && cleanDesignName(to.designName) === from.designName ? RECORD_SAME : null;
+}

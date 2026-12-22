@@ -1,0 +1,73 @@
+# CR-022: Cleaning, photos in the remarks downloads, and the record's Date and Name editable (22 Dec 2026)
+
+**Status:** implemented and verified (details below).
+**Database change:** none.
+**Builds on:** CR-011, CR-012, CR-014.
+
+## What was asked
+
+Two changes in the Cleaning section:
+
+1. In the **Remarks for Maintenance** and **Remarks for Production** downloads (Excel and PDF), add a last column, **Reference Photo**, holding the photos attached to that row.
+2. When **Edit in Cleaning page** is pressed in Downloads, the incharge should also be able to edit the **Date** and the **Production / Design Name**.
+
+## What was built
+
+### 1. Reference Photo in the remarks downloads
+
+- **The column.** Both files, in both formats, now end with Reference Photo. Each row shows the photos of its own point, as the Cleaning page shows them: the edited version where there is one, in the page's order. A row without photos shows "-".
+- **Photo layout.** The photos are laid out as in the complete Check Sheet: one photo fills the cell, and two or more stand two by two. The row grows to hold them. In Excel, a row taller than Excel allows becomes several merged rows, with every photo inside. In the PDF, a row taller than a page goes on to the next page and no photo is lost.
+- **Photos the server cannot open.** A HEIC photo that was never edited is named in words, "1 photo to be viewed in the ERP", as in the complete report.
+- **Column widths.** The photo column is as wide as the complete report's (34 characters in Excel, 37 mm in the PDF), so a photo is the same size in both reports. To make room on the A4 landscape PDF, the other columns gave way:
+  - Remarks: 69 → 48 mm;
+  - Production / Design Name, Robo / Section Name, Cleaning / Inspection Point and Operator Name: 4 mm each.
+
+  In Excel, the remark column went from 58 to 46 characters. A long remark therefore takes more lines than before.
+- **Only the rows' photos are loaded.** The server reads the photos of the points in that file, not the whole record's.
+- **The complete Check Sheet is unchanged.** Its photo code is now shared with the remarks files.
+
+### 2. The record's Date and Production / Design Name
+
+Before, the two boxes at the top of the Cleaning page only *chose* which record is open. Changing them from the Downloads link opened another, empty record and left the saved one as it was.
+
+- **Edit Date & Name.** On a saved record, the incharge has a new button, **Edit Date & Name**, beside Saved records. While it is on:
+  - the two boxes are tinted amber and correct the open record instead of opening another;
+  - a note says so, with **Cancel** and **Save changes**.
+- **What moves.** Saving moves the whole record, with its rows, status updates, remarks and photos, to the new Date and Name. Saved records, the Downloads report and its files then show it under them.
+- **Unsaved work.** A row that was filled in but not saved goes with the record. A refresh reopens the record under its new Date and Name.
+- **Two records are never merged.** If a saved record already holds the new Date and Name, the change is refused: "A cleaning record for 20 Dec 2026, COSTA is saved already. Choose another date or name, or open that record from Saved records to correct it there." A Date and Name whose record had every row cleared also stay with that record, and the change is refused with its own message.
+- **Changes of case or spacing only.** A name put right only in its case or spacing (new → New) is the same record, and is simply corrected.
+- **Action log.** Each change is written to the action log with the old and the new Date and Name.
+- **Who can do it.** Only the Robo Incharge and above, and the server checks this as well. The operator sees no button, and the server refuses them (403) even if asked directly.
+- **What did not change.** The Downloads link is the same, and the page looks and works as before until Edit Date & Name is pressed.
+
+## Files
+
+**New**
+- `src/app/api/robo/cleaning/record/route.ts`: `PATCH { date, designName, to: { date, designName } }`, the incharge's.
+- `tests/cr022CleaningRemarkPhotos.test.ts` (8 tests)
+
+**Changed**
+- `src/lib/robo/cleaningRemarks.ts`: the tenth column; each row carries its point's photo ids; `remarkPoints`.
+- `src/lib/robo/cleaningRemarksExcel.ts`, `cleaningRemarksPdf.ts`: the photo column. The PDF's rows are now drawn piece by piece, as the complete report's are.
+- `src/lib/robo/cleaningExcel.ts`, `cleaningPdf.ts`: the complete report's photo placing, shared (`photosHeight`, `placePhotos`, `photoPieces`), with the same arithmetic.
+- `src/app/api/robo/exports/cleaning/route.ts`: loads the rows' photos for the remarks files.
+- `src/lib/robo/cleaning.ts`: `moveProblem` and its messages.
+- `src/lib/robo/cleaningDb.ts`: `moveRecord`.
+- `src/components/robo/cleaning/CleaningClient.tsx`: Edit Date & Name.
+- `tests/cr014CleaningRemarks.test.ts`: the rows' new shape and the tenth column. A record whose 31 rows all hold long remarks may now take up to 7 PDF pages instead of 5, as the remark column is narrower.
+
+## Verification
+
+- `tsc --noEmit` clean. **`npm test`: 899 / 899.** `next build` succeeds.
+- **The complete Check Sheet is unchanged.** Its Excel and PDF were made by the code before and after this change from the same record: 31 points, 73 photos placed one, two, four and thirty to a row, with an unreadable one. All 95 parts of the Excel file are identical. The PDF is identical apart from the random file ID every PDF gets.
+- **Against a throwaway copy of the local database** (dropped afterwards; the local data was not touched):
+  - **Remarks files.** Real photos were added through the page's upload: one on Frame Cleaning, and three plus an unreadable HEIC on All Tools Condition. All four remarks files were downloaded. In each, every photo stands in the Reference Photo column beside its own row, the HEIC is named in words, and the rows are tall enough.
+  - **From Downloads to the Cleaning page.** Opened through **Edit in Cleaning page**, then Edit Date & Name:
+    - moving onto an existing record (20 Dec 2026, COSTA) was refused, and nothing changed;
+    - 19 Dec 2026, new was moved to 18 Dec 2026, NEW BATCH, then to New Batch (case only), then to 17 Dec 2026. Every status update, remark and photo moved with it, each move is in the action log, and the old Date and Name find nothing;
+    - an unsaved row moved with the record each time;
+    - Cancel left everything as it was;
+    - the moved record's remarks downloads work under its new Date and Name.
+  - **As the operator** (`ROBO_LOCAL_ROLE=ROBO`): no Edit Date & Name button and no Action column. The server refused the change (403) and the remarks downloads (403).
+- **Not tested:** a real sign-in. This app has none; the role was set with `ROBO_LOCAL_ROLE`. There is no linter set up in this project.

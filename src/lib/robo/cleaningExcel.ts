@@ -2,7 +2,7 @@
 import ExcelJS from "exceljs";
 import { MAINTENANCE, PRODUCTION, bySection, cleaningKpis, remarkOf, showDate, statusOf, type PointView, type SessionView } from "./cleaning.ts";
 import {
-  INK, REPORT_COLUMNS, REPORT_TITLE, STATUS_COLORS, STATUS_NAME, STATUS_WORD, fitBox, missingPhotos, reportKpis, type ReportPhotos,
+  INK, REPORT_COLUMNS, REPORT_TITLE, STATUS_COLORS, STATUS_NAME, STATUS_WORD, fitBox, missingPhotos, reportKpis, type ReportPhoto, type ReportPhotos,
 } from "./cleaningReport.ts";
 
 /** In characters, the unit Excel sets a column by. */
@@ -62,6 +62,30 @@ export function startSheet(session: SessionView, title: string, name: string, wi
   return { wb, ws, block, next: r };
 }
 
+/** The height photos need in their cell, in points, with the line saying how many could not be put in (also CR-022's). */
+export function photosHeight(count: number, missing: string): number {
+  const photo = photoBox(count);
+  return (Math.ceil(count / photo.perLine) * (photo.h + GAP) + GAP) * PT + (missing ? 18 : 0);
+}
+
+/**
+ * Puts photos in column `col`, in the cell that starts at row `top` and is
+ * merged over rows `heights` points tall (also CR-022's).
+ */
+export function placePhotos(wb: ExcelJS.Workbook, ws: ExcelJS.Worksheet, pics: readonly ReportPhoto[], col: number, top: number, heights: readonly number[]): void {
+  const photo = photoBox(pics.length);
+  pics.forEach((f, i) => {
+    const box = fitBox(f, photo.w, photo.h);
+    const x = GAP + (i % photo.perLine) * (photo.w + GAP) + (photo.w - box.w) / 2;
+    let y = GAP + Math.floor(i / photo.perLine) * (photo.h + GAP) + (photo.h - box.h) / 2;
+    // A drawing is held by a row and an offset inside it: the row this y falls in.
+    let row = 0;
+    while (row < heights.length - 1 && y * PT >= heights[row]) y -= heights[row++] / PT;
+    const tl = { nativeCol: col - 1, nativeColOff: Math.round(x * EMU), nativeRow: top - 1 + row, nativeRowOff: Math.round(y * EMU) };
+    ws.addImage(wb.addImage({ buffer: Buffer.from(f.jpeg) as unknown as ExcelJS.Buffer, extension: "jpeg" }), { tl: tl as unknown as ExcelJS.Anchor, ext: { width: box.w, height: box.h }, editAs: "oneCell" });
+  });
+}
+
 export const bytesOf = async (wb: ExcelJS.Workbook): Promise<Uint8Array> => new Uint8Array(await wb.xlsx.writeBuffer());
 
 export async function cleaningExcel(session: SessionView, photos: ReportPhotos): Promise<Uint8Array> {
@@ -106,11 +130,10 @@ export async function cleaningExcel(session: SessionView, photos: ReportPhotos):
     const heights = p.updates.length
       ? p.updates.map((u) => Math.max(34, (1 + linesOf(u.operators.map((o) => o.name).join(", "), WIDTHS[3])) * 15 + 6))
       : [26];
-    const photo = photoBox(pics.length), photoLines = Math.ceil(pics.length / photo.perLine);
     const need = Math.max(
       linesOf(p.pointName, WIDTHS[1]) * 15 + 8,
       ...remarks.map((t, i) => linesOf(t, WIDTHS[6 + i]) * 15 + 8),
-      (photoLines * (photo.h + GAP) + GAP) * PT + (missing ? 18 : 0),
+      photosHeight(pics.length, missing),
     );
     // What the merged columns need beyond the updates goes below the last one.
     let left = need - heights.reduce((a, b) => a + b, 0);
@@ -140,17 +163,7 @@ export async function cleaningExcel(session: SessionView, photos: ReportPhotos):
     }
     remarks.forEach((t, i) => block(top, 7 + i, end, 7 + i, t || "-", cell(t ? "left" : "center")));
     block(top, N, end, N, missing || (pics.length ? null : "-"), { ...cell("center"), alignment: { horizontal: "center", vertical: pics.length ? "bottom" : "middle", wrapText: true } });
-
-    pics.forEach((f, i) => {
-      const box = fitBox(f, photo.w, photo.h);
-      const x = GAP + (i % photo.perLine) * (photo.w + GAP) + (photo.w - box.w) / 2;
-      let y = GAP + Math.floor(i / photo.perLine) * (photo.h + GAP) + (photo.h - box.h) / 2;
-      // A drawing is held by a row and an offset inside it: the row this y falls in.
-      let row = 0;
-      while (row < heights.length - 1 && y * PT >= heights[row]) y -= heights[row++] / PT;
-      const tl = { nativeCol: N - 1, nativeColOff: Math.round(x * EMU), nativeRow: top - 1 + row, nativeRowOff: Math.round(y * EMU) };
-      ws.addImage(wb.addImage({ buffer: Buffer.from(f.jpeg) as unknown as ExcelJS.Buffer, extension: "jpeg" }), { tl: tl as unknown as ExcelJS.Anchor, ext: { width: box.w, height: box.h }, editAs: "oneCell" });
-    });
+    placePhotos(wb, ws, pics, N, top, heights);
     return end + 1;
   }
 

@@ -2,7 +2,7 @@
 import { jsPDF } from "jspdf";
 import { COMPLETED, MAINTENANCE, PRODUCTION, bySection, cleaningKpis, remarkOf, showDate, statusOf, type PointStatus, type PointView, type SessionView } from "./cleaning.ts";
 import {
-  INK, REPORT_COLUMNS, REPORT_TITLE, STATUS_COLORS, STATUS_NAME, STATUS_WORD, fitBox, missingPhotos, reportKpis, type ReportPhotos,
+  INK, REPORT_COLUMNS, REPORT_TITLE, STATUS_COLORS, STATUS_NAME, STATUS_WORD, fitBox, missingPhotos, reportKpis, type ReportPhoto, type ReportPhotos,
 } from "./cleaningReport.ts";
 
 /* Millimetres. */
@@ -76,7 +76,22 @@ export function finishPdf(doc: jsPDF, session: SessionView): Uint8Array {
 }
 
 /** A piece of one column that is never cut in two. */
-interface Piece { h: number; draw: (y: number) => void }
+export interface Piece { h: number; draw: (y: number) => void }
+
+/** Photos as pieces of the column that starts at `x`, one piece per line of them (also CR-022's). */
+export function photoPieces(doc: jsPDF, pics: readonly ReportPhoto[], x: number): Piece[] {
+  const album: Piece[] = [], photo = photoBox(pics.length);
+  for (let i = 0; i < pics.length; i += photo.perLine) {
+    album.push({
+      h: photo.h + GAP,
+      draw: (at) => pics.slice(i, i + photo.perLine).forEach((f, n) => {
+        const box = fitBox(f, photo.w, photo.h);
+        doc.addImage(f.jpeg, "JPEG", x + PAD + n * (photo.w + GAP) + (photo.w - box.w) / 2, at + (photo.h - box.h) / 2, box.w, box.h);
+      }),
+    });
+  }
+  return album;
+}
 
 export function cleaningPdf(session: SessionView, photos: ReportPhotos): Uint8Array {
   const { doc, color, type, rect, frame, wrap, line, top } = startPdf(session, REPORT_TITLE);
@@ -168,17 +183,7 @@ export function cleaningPdf(session: SessionView, photos: ReportPhotos): Uint8Ar
       return text ? wrap(text, WIDTHS[i] - 2 * PAD, 8.5).map((t) => ({ h: LINE, draw: (at) => { type(8.5); line(t, LEFT[i] + PAD, at, LINE); } })) : [dash(i)];
     };
     const pics = p.photos.flatMap((f) => photos.get(f.id) ?? []);
-    const album: Piece[] = [], photo = photoBox(pics.length);
-    for (let i = 0; i < pics.length; i += photo.perLine) {
-      album.push({
-        h: photo.h + GAP,
-        draw: (at) => pics.slice(i, i + photo.perLine).forEach((f, n) => {
-          const box = fitBox(f, photo.w, photo.h);
-          const x = LEFT[8] + PAD + n * (photo.w + GAP) + (photo.w - box.w) / 2;
-          doc.addImage(f.jpeg, "JPEG", x, at + (photo.h - box.h) / 2, box.w, box.h);
-        }),
-      });
-    }
+    const album = photoPieces(doc, pics, LEFT[8]);
     const missing = missingPhotos(p.photos.length - pics.length);
     if (missing) for (const t of wrap(missing, WIDTHS[8] - 2 * PAD, 7.5)) album.push({ h: LINE, draw: (at) => { type(7.5, INK.muted); line(t, mid(8), at, LINE, "center"); } });
     const point = wrap(p.pointName, WIDTHS[1] - 2 * PAD, 9, true).map((t): Piece => ({ h: LINE, draw: (at) => { type(9, INK.black, true); line(t, LEFT[1] + PAD, at, LINE); } }));

@@ -2,6 +2,7 @@
  * Downloads → Cleaning Check Sheet, one kind of remark as a file of its own
  * (CR-014): what its Excel and its PDF have in common. The rows are the ones the
  * card "Remarks for Maintenance" or "Remarks for Production" opens on, no others.
+ * Each row ends with the reference photos of its point (CR-022).
  */
 import {
   MAINTENANCE, PRODUCTION, bySection, pointsOfKpi, remarkOf, showDate,
@@ -19,11 +20,12 @@ export type RemarkReportId = keyof typeof REMARK_REPORTS;
 
 export const isRemarkReport = (v: unknown): v is RemarkReportId => typeof v === "string" && Object.hasOwn(REMARK_REPORTS, v);
 
-/** The nine headings; the last one names the kind of remark. */
+/** The ten headings: the nine of text, the ninth naming the kind of remark, then the photos (CR-022). */
 export const remarkColumns = (id: RemarkReportId): string[] => [
   "S.No.", "Date", "Production / Design Name", "Robo / Section Name", "Cleaning / Inspection Point", "Operator Name", "Shift", "Date & Time",
-  REMARK_REPORTS[id].column,
+  REMARK_REPORTS[id].column, REMARK_PHOTO_COLUMN,
 ];
+export const REMARK_PHOTO_COLUMN = "Reference Photo";
 /** The columns read from the left; the short ones stand in the middle. */
 export const LEFT_COLUMNS: ReadonlySet<number> = new Set([2, 3, 4, 5, 8]);
 
@@ -38,13 +40,23 @@ export function operatorsAt(p: Pick<PointView, "updates">, at: Pick<Stamp, "date
   return u ? u.operators.map((o) => o.name).join(", ") : "-";
 }
 
-/** One row of nine texts per remark, in the sheet's order. The Shift and the Date & Time are the remark's own. */
-export function remarkRows(session: Pick<SessionView, "date" | "designName" | "points">, id: RemarkReportId): string[][] {
-  return bySection(pointsOfKpi(session.points, id)).flatMap((s) => s.points).map((p, i) => {
+/** The points with a remark of that kind, in the sheet's order: one row each. */
+export const remarkPoints = (session: Pick<SessionView, "points">, id: RemarkReportId): PointView[] =>
+  bySection(pointsOfKpi(session.points, id)).flatMap((s) => s.points);
+
+/** One row per remark: its nine texts, then the ids of its point's reference photos, as the page shows them. */
+export interface RemarkRow { cells: string[]; photoIds: string[] }
+
+/** The rows of the file, in the sheet's order. The Shift and the Date & Time are the remark's own. */
+export function remarkRows(session: Pick<SessionView, "date" | "designName" | "points">, id: RemarkReportId): RemarkRow[] {
+  return remarkPoints(session, id).map((p, i) => {
     const r = remarkOf(p, REMARK_REPORTS[id].kind)!;
-    return [
-      String(i + 1), showDate(session.date), session.designName, p.sectionName, p.pointName, operatorsAt(p, r),
-      r.shift, `${showDate(r.date)}\n${r.time}`, r.text,
-    ];
+    return {
+      cells: [
+        String(i + 1), showDate(session.date), session.designName, p.sectionName, p.pointName, operatorsAt(p, r),
+        r.shift, `${showDate(r.date)}\n${r.time}`, r.text,
+      ],
+      photoIds: p.photos.map((f) => f.id),
+    };
   });
 }

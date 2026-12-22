@@ -8,10 +8,11 @@ import { currentUser, mayManageCleaning } from "@/lib/rbac";
 import { isUniqueViolation } from "@/lib/robo/masterNames";
 import {
   COMPLETED, FINISH_FIRST, MAINTENANCE, ONGOING, PENDING, PRODUCTION, ROW_CHANGED, NOTHING_TO_CLEAR, NOTHING_TO_SAVE,
+  RECORD_CLEARED_THERE, RECORD_GONE, moveProblem, recordTaken,
   cleanDesignName, cleanRemark, correctionProblem, designKeyOf, emptySession, followMaster, freshPoint, hasRecord,
   placeLines, pointSaveProblem, showDate, stampOf, statusLabel,
   type CleaningPointSeed, type CorrectionLine, type MasterPoint, type OperatorRef, type PointSave, type PointStatus,
-  type PointView, type RemarkKind, type SessionView, type Stamp, type UnfinishedView, type UpdateStatus,
+  type PointView, type RecordRef, type RemarkKind, type SessionView, type Stamp, type UnfinishedView, type UpdateStatus,
 } from "@/lib/robo/cleaning";
 
 type Tx = Prisma.TransactionClient;
@@ -486,6 +487,38 @@ export async function clearRow(ref: PointRef, version: number): Promise<void> {
     await followList(tx, point.sessionId, await masterPoints(tx));
     await settle(tx, point.sessionId);
   });
+}
+
+/**
+ * The incharge puts right the Date and the Production / Design Name of a saved
+ * record (CR-022). Everything on it goes with it: its rows, status updates,
+ * remarks and photos are the record's, not the pair's. Refused when another
+ * record holds the new pair, as two records are never merged.
+ */
+export async function moveRecord(from: RecordRef, to: RecordRef): Promise<void> {
+  const problem = moveProblem(from, to);
+  if (problem) throw new CleaningRefused(problem);
+  const name = cleanDesignName(to.designName), there = { date: to.date, designKey: designKeyOf(name) };
+  const kept = { id: true, date: true, designName: true, points: { where: STARTED.points.some, take: 1, select: { id: true } } } as const;
+  try {
+    await prisma.$transaction(async (tx) => {
+      const s = await tx.roboCleaningSession.findUnique({ where: { date_designKey: { date: from.date, designKey: designKeyOf(from.designName) } }, select: kept });
+      if (!s?.points.length) throw new CleaningRefused(RECORD_GONE, 404);
+      const other = await tx.roboCleaningSession.findUnique({ where: { date_designKey: there }, select: kept });
+      if (other && other.id !== s.id) throw new CleaningRefused(other.points.length ? recordTaken({ date: to.date, designName: other.designName }) : RECORD_CLEARED_THERE, 409);
+      const at = new Date();
+      await tx.roboCleaningSession.update({ where: { id: s.id }, data: { ...there, designName: name, updatedAt: at } });
+      await logActionTx(tx, {
+        kind: "edit", model: "RoboCleaningSession",
+        summary: `Cleaning ${showDate(s.date)}, ${s.designName}: Date and Name corrected to ${showDate(to.date)}, ${name}`,
+        payload: { sessionId: s.id, from: { date: s.date, designName: s.designName }, to: { date: to.date, designName: name }, at: at.toISOString() },
+      });
+    });
+  } catch (e) {
+    // Another record took the pair at the same moment.
+    if (isUniqueViolation(e)) throw new CleaningRefused(recordTaken({ date: to.date, designName: name }), 409);
+    throw e;
+  }
 }
 
 export interface PhotoInput {
