@@ -11,6 +11,12 @@ Two changes in the Cleaning section:
 1. In the **Remarks for Maintenance** and **Remarks for Production** downloads (Excel and PDF), add a last column, **Reference Photo**, holding the photos attached to that row.
 2. When **Edit in Cleaning page** is pressed in Downloads, the incharge should also be able to edit the **Date** and the **Production / Design Name**.
 
+Asked later the same day:
+
+3. Make **Saved records** bold and highlighted. A change had to be followed by a press of a button each time.
+4. Pressing **Download Excel** also made **Download PDF** react: correct this.
+5. A change should be saved **without pressing a button**.
+
 ## What was built
 
 ### 1. Reference Photo in the remarks downloads
@@ -45,6 +51,30 @@ Before, the two boxes at the top of the Cleaning page only *chose* which record 
 
 The **Saved records** button at the top of the Cleaning page is now bold and filled in the brand colour, as it is pressed after nearly every change. What it does is unchanged: it opens the list of saved records. Edit Date & Name beside it keeps the plain look.
 
+### 4. Download Excel and Download PDF each answer for themselves (asked the same day)
+
+The two buttons shared one "busy" flag. While one file was being made, the other button was disabled too: it went pale and showed a no-entry pointer. The whole record's pair in Downloads, and the pair in each remarks view, are now one component, `FileButtons`, in which each button is busy on its own:
+
+- only the pressed button greys out and says **Preparing…**; the other stays as it is and can be pressed, so both files can be made at once;
+- a button keeps its width while it says Preparing…, so its neighbour never moves under the pointer;
+- Search is no longer held while a file is being made.
+
+Colours, labels and file names are unchanged.
+
+### 5. A row saves itself (asked the same day)
+
+Before, a row was kept only after its **Save** button was pressed. (Saved records never saved; it only lists the saved records.) Now a row saves itself once it is filled in and the person has finished with it:
+
+- a status with its operators: when the operator list is closed with **Done** (or by a tap outside it);
+- a remark: when its box is left, or after 15 seconds without typing;
+- anything else, such as a Pending row put back: 1.5 seconds after the last change.
+
+Nothing is sent half filled in. A status without operators, or operators without a status, waits; the row's bar says what is missing ("Select at least one operator. The row then saves on its own."). Each save is the same as pressing Save, with the same checks on the server and the same stamp, so one save makes one status update or one remark, never one per keystroke. A save the server refuses (say another tablet saved the row first) stays on the bar with its message, and is not tried again until the row is changed.
+
+The bar now reads "Saves on its own when you finish this row", or "Saving…". It keeps **Cancel**, which also stops a save that is waiting, and **Save now** (the old Save) for whoever does not want to wait. Nothing is saved while the incharge is correcting the record's Date and Name, or while the page asks for a previous record to be finished first, and opening another record drops the waiting saves of the one left. A row filled in before a page reload is saved once the page is back, as its draft was kept.
+
+The incharge's Edit window, the photo editor and Edit Date & Name keep their own Save buttons, as each is a correction to confirm.
+
 ## Files
 
 **New**
@@ -58,12 +88,15 @@ The **Saved records** button at the top of the Cleaning page is now bold and fil
 - `src/app/api/robo/exports/cleaning/route.ts`: loads the rows' photos for the remarks files.
 - `src/lib/robo/cleaning.ts`: `moveProblem` and its messages.
 - `src/lib/robo/cleaningDb.ts`: `moveRecord`.
-- `src/components/robo/cleaning/CleaningClient.tsx`: Edit Date & Name; Saved records bold and highlighted.
+- `src/components/robo/cleaning/CleaningClient.tsx`: Edit Date & Name; Saved records bold and highlighted; rows save themselves.
+- `src/components/robo/cleaning/CleaningSection.tsx`: the row's bar says it saves on its own, or what is missing; Save now.
+- `src/components/robo/cleaning/OperatorPicker.tsx`, `parts.tsx` (the remark box): say when the list opens and closes, and when the box is entered and left.
+- `src/components/robo/cleaning/reportFiles.tsx`, `CleaningReport.tsx`: `FileButtons`, each download button busy on its own.
 - `tests/cr014CleaningRemarks.test.ts`: the rows' new shape and the tenth column. A record whose 31 rows all hold long remarks may now take up to 7 PDF pages instead of 5, as the remark column is narrower.
 
 ## Verification
 
-- `tsc --noEmit` clean. **`npm test`: 899 / 899.** `next build` succeeds.
+- `tsc --noEmit` clean. **`npm test`: 899 / 899.** `next build` succeeds. After items 4 and 5: `tsc` clean, **`npm test`: 901 / 901** (two new tests).
 - **The complete Check Sheet is unchanged.** Its Excel and PDF were made by the code before and after this change from the same record: 31 points, 73 photos placed one, two, four and thirty to a row, with an unreadable one. All 95 parts of the Excel file are identical. The PDF is identical apart from the random file ID every PDF gets.
 - **Against a throwaway copy of the local database** (dropped afterwards; the local data was not touched):
   - **Remarks files.** Real photos were added through the page's upload: one on Frame Cleaning, and three plus an unreadable HEIC on All Tools Condition. All four remarks files were downloaded. In each, every photo stands in the Reference Photo column beside its own row, the HEIC is named in words, and the rows are tall enough.
@@ -75,4 +108,10 @@ The **Saved records** button at the top of the Cleaning page is now bold and fil
     - the moved record's remarks downloads work under its new Date and Name.
   - **As the operator** (`ROBO_LOCAL_ROLE=ROBO`): no Edit Date & Name button and no Action column. The server refused the change (403) and the remarks downloads (403).
 - **Saved records, in the browser** (local, 1268 px and 524 px wide): bold (700), white on the brand colour, beside Edit Date & Name; no new console errors.
+- **Download buttons, in the browser** (a second throwaway copy, dropped afterwards; each file request was held 4 s so the buttons could be read while it was made). Download Excel pressed: it went pale and said Preparing…, while Download PDF stayed fully active (opacity 1, normal pointer). The reverse held too. Both pressed together were made side by side, and each file came out (`Cleaning-Check-Sheet_2026-12-15_AUREATE.xlsx` and `.pdf`). Widths stayed the same. The Remarks for Maintenance view's pair behaves the same.
+- **Rows saving themselves, in the browser** (the same copy, 15 Dec 2026, AUREATE):
+  - Belt Cleaning set to Ongoing: nothing sent, and the bar asked for an operator. One operator was ticked and the list left open for 3 s: still nothing sent. Done was pressed: saved once about 1.5 s later, with the toast "Belt Cleaning saved".
+  - A remark typed on Powder Unloading, with a 4 s pause while still in the box: nothing sent. The box was left: saved once, as one remark.
+  - A remark typed on Floor Cleaning, then Cancel: nothing saved.
+  - After a reload, Belt Cleaning shows Ongoing with its operator and Powder Unloading its remark; no row has a bar left.
 - **Not tested:** a real sign-in. This app has none; the role was set with `ROBO_LOCAL_ROLE`. There is no linter set up in this project.

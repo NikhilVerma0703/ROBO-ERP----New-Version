@@ -13,12 +13,14 @@ import type { OperatorRef } from "@/lib/robo/cleaning";
 const PANEL_W = 340;
 const PANEL_H = 400;
 
-export function OperatorPicker({ operators, value, disabled, label, onChange }: {
+export function OperatorPicker({ operators, value, disabled, label, onChange, onOpenChange }: {
   operators: readonly OperatorRef[];
   value: readonly string[];
   disabled: boolean;
   label: string;
   onChange: (ids: string[]) => void;
+  /** Told when the list opens and when it closes, Done included (CR-022: a row saves itself once it is closed). */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const btn = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -35,6 +37,16 @@ export function OperatorPicker({ operators, value, disabled, label, onChange }: 
       : { left, width, bottom: window.innerHeight - r.top + 4, max: Math.min(PANEL_H, above) });
   }, []);
   const open = at !== null;
+  const was = useRef(open);
+  const tell = useRef(onOpenChange);
+  tell.current = onOpenChange;
+  useEffect(() => {
+    if (was.current === open) return;
+    was.current = open;
+    tell.current?.(open);
+  }, [open]);
+  // Taken off the screen while open (its row cancelled): it is closed.
+  useEffect(() => () => { if (was.current) tell.current?.(false); }, []);
 
   useEffect(() => {
     if (!open) return;

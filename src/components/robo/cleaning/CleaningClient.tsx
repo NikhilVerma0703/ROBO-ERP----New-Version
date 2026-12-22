@@ -18,7 +18,8 @@
  *
  * CR-022: on a saved record the incharge can also put right its own Date and
  * Production / Design Name. "Edit Date & Name" turns the two boxes from
- * opening a record into correcting the open one, until Save or Cancel.
+ * opening a record into correcting the open one, until Save or Cancel. And a
+ * row saves itself once it is filled in and left: no button has to be pressed.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toast } from "@/components/Toast";
@@ -42,6 +43,12 @@ const OPEN_KEY = "robo-cleaning-open";
 /** What is filled in and not saved, per record, so a refresh does not lose it either. */
 const draftsKey = (date: string, design: string) => `robo-cleaning-drafts:${date}|${designKeyOf(design)}`;
 const REFRESH_MS = 30_000;
+/* A row saves itself (CR-022): this long after its last change, */
+const AUTOSAVE_MS = 1500;
+/* or, while a remark is being typed, once the typing has stopped this long, */
+const TYPING_MS = 15_000;
+/* and when another row is being saved, it tries again after this. */
+const WAIT_MS = 700;
 
 const readStore = <T,>(store: "localStorage" | "sessionStorage", key: string): T | null => {
   try { return JSON.parse(window[store].getItem(key) ?? "null") as T | null; } catch { return null; }
@@ -107,6 +114,17 @@ export function CleaningClient({ master, incharge }: {
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const picking = useRef<PointView | null>(null);
+  /** A row's save that waits for the person to finish it (CR-022). */
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  /** What is open in a row: its operator list, its remark box. Nothing is sent from a row while either is. */
+  const inside = useRef(new Map<string, Set<string>>());
+  const lastChange = useRef(new Map<string, number>());
+  const stopTimers = useCallback(() => {
+    for (const t of timers.current.values()) clearTimeout(t);
+    timers.current.clear();
+    inside.current.clear();
+  }, []);
+  useEffect(() => stopTimers, [stopTimers]);
 
   /* The server's clock, which is the one a save is stamped by: the shift and
      time shown on a row being filled must be the ones it will get, even on a
@@ -134,6 +152,7 @@ export function CleaningClient({ master, incharge }: {
   const open = useCallback(async (nextDate: string, nextDesign: string) => {
     const mine = ++turn.current;
     opened.current++;
+    stopTimers();
     setDate(nextDate);
     setDesign(nextDesign);
     setLoadError("");
@@ -162,7 +181,7 @@ export function CleaningClient({ master, incharge }: {
     } finally {
       if (mine === turn.current) setLoading(false);
     }
-  }, [take]);
+  }, [take, stopTimers]);
 
   /* On arrival: the record the address names, which is how the Downloads report
      opens one; else the record this tablet had open; on a tablet that never
@@ -256,13 +275,16 @@ export function CleaningClient({ master, incharge }: {
       return { ...b, rows };
     });
 
-  const onDraft: RowActions["onDraft"] = (p, change) =>
+  const onDraft: RowActions["onDraft"] = (p, change) => {
     setDraft(p.pointKey, (d) => {
       const next: RowDraft = { ...(d ?? { version: p.version, status: null, operatorIds: [] }), ...change, error: undefined };
       // Put back as it was: nothing left to save, so no Save bar.
       const empty = !next.status && next.operatorIds.length === 0 && next.maintenance === undefined && next.production === undefined;
       return empty ? null : next;
     });
+    lastChange.current.set(p.pointKey, Date.now());
+    later(p.pointKey, inside.current.get(p.pointKey)?.has("remark") ? TYPING_MS : AUTOSAVE_MS);
+  };
 
   const onSave = async (p: PointView) => {
     const draft = book.rows[p.pointKey];
@@ -305,6 +327,46 @@ export function CleaningClient({ master, incharge }: {
       setSaving(null);
     }
   };
+
+  /* ── Saving without a button (CR-022) ────────────────────────────────
+     A row saves itself once it is filled in and the person has finished with
+     it: the operator list closed with Done, the remark box left, or a pause.
+     Every save is a status update or a remark of its own on the record, so
+     nothing is sent while the list is open or a remark is being typed, unless
+     the typing stopped long ago. A save refused stays on the bar, with Save
+     now, until the row is changed again. */
+  const autoSave = useRef(async (_key: string) => {});
+  autoSave.current = async (key) => {
+    const draft = book.rows[key];
+    if (!draft || draft.error || !current || loading || blocked.length || renaming) return;
+    if (pointSaveProblem(draft)) return; // still being filled in: the bar says what is missing
+    const open = inside.current.get(key);
+    // A box disabled while its row saved loses the focus without a blur.
+    if (open?.has("remark") && !(document.activeElement instanceof HTMLTextAreaElement)) open.delete("remark");
+    if (open?.has("operators")) return; // closing the list comes back here
+    if (open?.has("remark")) {
+      const quiet = Date.now() - (lastChange.current.get(key) ?? 0);
+      if (quiet < TYPING_MS) { later(key, TYPING_MS - quiet); return; }
+    }
+    if (saving) { later(key, WAIT_MS); return; }
+    const p = session?.points.find((x) => x.pointKey === key);
+    if (p) await onSave(p);
+  };
+  function later(key: string, ms: number) {
+    clearTimeout(timers.current.get(key));
+    timers.current.set(key, setTimeout(() => { timers.current.delete(key); void autoSave.current(key); }, ms));
+  }
+  const onBusy: NonNullable<RowActions["onBusy"]> = (p, what, on) => {
+    const open = inside.current.get(p.pointKey) ?? new Set<string>();
+    if (on) open.add(what);
+    else open.delete(what);
+    inside.current.set(p.pointKey, open);
+    if (!on) later(p.pointKey, AUTOSAVE_MS);
+  };
+  // A row filled in before a refresh, or left waiting, is saved as well.
+  useEffect(() => {
+    for (const key of Object.keys(book.rows)) if (!timers.current.has(key)) later(key, AUTOSAVE_MS);
+  }, [book]);
 
   /* ── The incharge's Date and Name correction (CR-022) ────────────── */
 
@@ -482,8 +544,8 @@ export function CleaningClient({ master, incharge }: {
 
   const actions: RowActions = {
     ...(incharge ? { onEdit: onAct("edit"), onClear: onAct("clear") } : {}),
-    onDraft, onSave,
-    onCancel: (p) => setDraft(p.pointKey, () => null),
+    onDraft, onSave, onBusy,
+    onCancel: (p) => { clearTimeout(timers.current.get(p.pointKey)); timers.current.delete(p.pointKey); setDraft(p.pointKey, () => null); },
     onHistory: (p) => setHistory(p.pointKey),
     onPick: (p, from) => { picking.current = p; setPhotoError(""); (from === "camera" ? camera : gallery).current?.click(); },
     onPhoto: (p, f) => { setPhotoError(""); setViewing({ pointKey: p.pointKey, photoId: f.id }); },

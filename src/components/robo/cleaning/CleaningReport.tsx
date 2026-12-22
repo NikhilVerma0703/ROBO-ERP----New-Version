@@ -13,7 +13,7 @@ import { CleaningSection, readOnlyActions } from "./CleaningSection";
 import { DesignNameField } from "./DesignNameField";
 import { PhotoDialog } from "./dialogs";
 import { stampText } from "./parts";
-import { RemarksDownloads, UNREACHABLE, fileButton as btn, reportQuery as query, saveReport, type ReportFormat } from "./reportFiles";
+import { FileButtons, RemarksDownloads, UNREACHABLE, fileButton as btn, reportQuery as query } from "./reportFiles";
 
 const label = "mb-1 block text-sm font-medium text-gray-700";
 const box = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none";
@@ -23,7 +23,7 @@ export function CleaningReport({ heading }: { heading: ReactNode }) {
   const [date, setDate] = useState("");
   const [design, setDesign] = useState("");
   const [sheet, setSheet] = useState<SessionView | null>(null);
-  const [busy, setBusy] = useState<"search" | ReportFormat | null>(null);
+  const [busy, setBusy] = useState<"search" | null>(null);
   const [error, setError] = useState("");
   const [photo, setPhoto] = useState<{ point: PointView; photo: CleaningPhotoView } | null>(null);
 
@@ -71,13 +71,6 @@ export function CleaningReport({ heading }: { heading: ReactNode }) {
     setBusy(null);
   };
 
-  const download = async (format: ReportFormat) => {
-    if (!sheet) return;
-    setBusy(format); setError("");
-    setError(await saveReport(sheet.date, sheet.designName, format));
-    setBusy(null);
-  };
-
   const actions = readOnlyActions((point, p) => setPhoto({ point, photo: p }));
   const option = (d: string) => <option key={d} value={d}>{showDate(d)}</option>;
 
@@ -119,8 +112,7 @@ export function CleaningReport({ heading }: { heading: ReactNode }) {
             </div>
             <div className="flex flex-wrap gap-2">
               <a href={`/robo/cleaning?${query(sheet.date, sheet.designName)}`} className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">Edit in Cleaning page</a>
-              <button type="button" onClick={() => void download("excel")} disabled={busy !== null} className={`${btn} bg-green-600 hover:bg-green-700`}>{busy === "excel" ? "Preparing…" : "Download Excel"}</button>
-              <button type="button" onClick={() => void download("pdf")} disabled={busy !== null} className={`${btn} bg-red-600 hover:bg-red-700`}>{busy === "pdf" ? "Preparing…" : "Download PDF"}</button>
+              <FileButtons date={sheet.date} design={sheet.designName} onError={setError} />
             </div>
           </div>
           {/* In a div of its own: its full-screen list must not take the stack's margin. */}

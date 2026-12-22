@@ -61,8 +61,10 @@ export function Dialog({ title, sub, onClose, children }: { title: ReactNode; su
 }
 
 /** A remark box as tall as what is written in it. */
-export function RemarkBox({ value, changed, disabled, label, onChange }: {
+export function RemarkBox({ value, changed, disabled, label, onChange, onFocus, onBlur }: {
   value: string; changed: boolean; disabled: boolean; label: string; onChange: (v: string) => void;
+  /** Being typed in, and left (CR-022: a row saves itself once its remark box is left). */
+  onFocus?: () => void; onBlur?: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -83,7 +85,7 @@ export function RemarkBox({ value, changed, disabled, label, onChange }: {
   return (
     <textarea
       ref={ref} value={value} rows={2} maxLength={1000} disabled={disabled} aria-label={label} placeholder="Remarks"
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value)} onFocus={onFocus} onBlur={onBlur}
       className={`block w-full resize-none overflow-hidden rounded-lg border bg-white px-2.5 py-1.5 text-sm text-gray-900 transition placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-gray-50 ${changed ? "border-brand" : "border-gray-300"}`}
     />
   );

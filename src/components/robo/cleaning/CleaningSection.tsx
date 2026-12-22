@@ -9,10 +9,13 @@
  * On a tablet held sideways the table scrolls across under a fixed S.No. and
  * point name. Held upright there is no room for nine columns, and the same
  * cells are laid out as one card per point.
+ *
+ * CR-022: a row saves itself once it is filled in and left; its bar says so,
+ * or says what it still needs. Save now and Cancel stay.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  COMPLETED, MAINTENANCE, ONGOING, PENDING, PRODUCTION, STATUS_OPTIONS, hasRecord, latestUpdate, remarkOf, showDate, statusLabel, statusOf,
+  COMPLETED, MAINTENANCE, ONGOING, PENDING, PRODUCTION, STATUS_OPTIONS, hasRecord, latestUpdate, pointSaveProblem, remarkOf, showDate, statusLabel, statusOf,
   type CleaningPhotoView, type OperatorRef, type PointView, type RemarkKind, type Stamp, type UpdateStatus,
 } from "@/lib/robo/cleaning";
 import { OperatorPicker } from "./OperatorPicker";
@@ -31,6 +34,8 @@ export interface RowActions {
   onDraft: (p: PointView, change: Partial<RowDraft>) => void;
   onCancel: (p: PointView) => void;
   onSave: (p: PointView) => void;
+  /** The operator list of a row opened or closed, its remark box entered or left: a row is saved once it is left (CR-022). */
+  onBusy?: (p: PointView, what: "operators" | "remark", on: boolean) => void;
   onHistory: (p: PointView) => void;
   onPick: (p: PointView, from: "camera" | "gallery") => void;
   onPhoto: (p: PointView, photo: CleaningPhotoView) => void;
@@ -159,10 +164,10 @@ function StatusSelect({ p, draft, disabled, onDraft, readOnly }: RowProps) {
   );
 }
 
-function Operators({ p, draft, operators, disabled, onDraft }: RowProps) {
+function Operators({ p, draft, operators, disabled, onDraft, onBusy }: RowProps) {
   return (
     <OperatorPicker operators={operators} value={draft?.operatorIds ?? []} disabled={disabled} label={`${p.pointName}: operator name`}
-      onChange={(operatorIds) => onDraft(p, { operatorIds })} />
+      onChange={(operatorIds) => onDraft(p, { operatorIds })} onOpenChange={(open) => onBusy?.(p, "operators", open)} />
   );
 }
 
@@ -191,14 +196,15 @@ function Earlier({ p, onHistory, readOnly }: RowProps) {
 
 const none = <span className="text-sm text-gray-400">-</span>;
 
-function Remark({ p, draft, disabled, onDraft, kind, readOnly }: RowProps & { kind: RemarkKind }) {
+function Remark({ p, draft, disabled, onDraft, onBusy, kind, readOnly }: RowProps & { kind: RemarkKind }) {
   const field = kind === MAINTENANCE ? "maintenance" : "production";
   const saved = remarkOf(p, kind)?.text ?? "";
   if (readOnly) return saved ? <p className="whitespace-pre-wrap break-words text-sm text-gray-900">{saved}</p> : none;
   const value = draft?.[field];
   return (
     <RemarkBox value={value ?? saved} changed={value !== undefined} disabled={disabled}
-      label={`${p.pointName}: remarks for ${field}`} onChange={(v) => onDraft(p, { [field]: v === saved ? undefined : v })} />
+      label={`${p.pointName}: remarks for ${field}`} onChange={(v) => onDraft(p, { [field]: v === saved ? undefined : v })}
+      onFocus={() => onBusy?.(p, "remark", true)} onBlur={() => onBusy?.(p, "remark", false)} />
   );
 }
 
@@ -237,17 +243,23 @@ function RowButtons({ p, disabled, onEdit, onClear, className }: RowProps & { cl
   );
 }
 
-/** Shown while a row holds something unsaved. */
+/**
+ * Shown while a row holds something unsaved. It saves itself once it is
+ * filled in and left (CR-022): the bar says so, or what is still missing.
+ */
 function SaveBar({ p, draft, now, saving, onCancel, onSave }: RowProps) {
   if (!draft) return null;
+  const missing = pointSaveProblem(draft);
   return (
     <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
       {draft.error
         ? <p role="alert" className="min-w-[12rem] flex-1 text-sm font-medium text-red-700">{draft.error}</p>
-        : <p className="min-w-[12rem] flex-1 text-sm text-gray-600">Not saved yet. Saving records Shift {now.shift}, {showDate(now.date)}, {now.time} IST.</p>}
+        : saving ? <p className="min-w-[12rem] flex-1 text-sm text-gray-600">Saving…</p>
+        : missing ? <p className="min-w-[12rem] flex-1 text-sm text-amber-800">{missing} The row then saves on its own.</p>
+        : <p className="min-w-[12rem] flex-1 text-sm text-gray-600">Saves on its own when you finish this row: Shift {now.shift}, {showDate(now.date)}, {now.time} IST.</p>}
       <span className="flex gap-2">
         <button type="button" disabled={saving} onClick={() => onCancel(p)} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-60">Cancel</button>
-        <button type="button" disabled={saving} onClick={() => onSave(p)} className="rounded-lg bg-brand px-6 py-2 text-sm font-medium text-white transition hover:bg-brand/90 disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>
+        <button type="button" disabled={saving} onClick={() => onSave(p)} className="rounded-lg bg-brand px-6 py-2 text-sm font-medium text-white transition hover:bg-brand/90 disabled:opacity-60">{saving ? "Saving…" : "Save now"}</button>
       </span>
     </div>
   );

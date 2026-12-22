@@ -21,6 +21,9 @@ import { MASTER } from "./fixtures/cleaningMaster.ts";
 //    Reference Photo column holding the photos of each row's point.
 // 2. "Edit in Cleaning page" from Downloads also lets the incharge correct the
 //    record's own Date and Production / Design Name.
+// Asked the same day: Saved records stands out; pressing Download Excel leaves
+// Download PDF as it is (and the other way round); and a row saves itself once
+// it is filled in and left, so no button has to be pressed to keep it.
 
 const src = (p: string) => readFileSync(join(fileURLToPath(new URL("..", import.meta.url)), p), "utf8").replace(/\r\n/g, "\n");
 const at = (s: string) => stampOf(new Date(`${s}:00+05:30`));
@@ -187,4 +190,42 @@ test("the Cleaning page: Edit Date & Name for the incharge on a saved record, th
   assert.match(open, /setRenaming\(null\);/);
   // Downloads still opens the record on the Cleaning page as before.
   assert.match(src("src/components/robo/cleaning/CleaningReport.tsx"), /href=\{`\/robo\/cleaning\?\$\{query\(sheet\.date, sheet\.designName\)\}`\}/);
+});
+
+test("Download Excel and Download PDF: pressing one leaves the other as it is", () => {
+  const files = src("src/components/robo/cleaning/reportFiles.tsx");
+  const buttons = files.slice(files.indexOf("export function FileButtons"), files.indexOf("export function RemarksDownloads"));
+  assert.match(buttons, /const busy = making\.includes\(format\);/, "each button is busy on its own");
+  assert.match(buttons, /disabled=\{none \|\| busy\}/);
+  assert.match(buttons, /\{busy \? PREPARING : label\}/, "only the pressed one says Preparing…");
+  assert.match(buttons, /bg-green-600 hover:bg-green-700/);
+  assert.match(buttons, /bg-red-600 hover:bg-red-700/);
+  // The remarks views and the whole record's pair are the same buttons.
+  assert.match(files, /<FileButtons date=\{date\} design=\{design\} remarks=\{remarks\} none=\{none\} onError=\{setError\} \/>/);
+  const report = src("src/components/robo/cleaning/CleaningReport.tsx");
+  assert.match(report, /<FileButtons date=\{sheet\.date\} design=\{sheet\.designName\} onError=\{setError\} \/>/);
+  for (const s of [files, report]) assert.doesNotMatch(s, /busy !== null\} className=\{`\$\{(btn|fileButton)\} bg-(green|red)/, "no shared busy flag on a download");
+});
+
+test("a row saves itself once it is filled in and left; the bar says so, or what it still needs", () => {
+  const page = src("src/components/robo/cleaning/CleaningClient.tsx");
+  const auto = page.slice(page.indexOf("autoSave.current = async"), page.indexOf("const onBusy"));
+  assert.match(auto, /if \(!draft \|\| draft\.error \|\| !current \|\| loading \|\| blocked\.length \|\| renaming\) return;/, "a refused save waits for a change; nothing while a record is blocked or renamed");
+  assert.match(auto, /if \(pointSaveProblem\(draft\)\) return;/, "never sent half filled in");
+  assert.match(auto, /if \(open\?\.has\("operators"\)\) return;/, "not while the operator list is open");
+  assert.match(auto, /if \(quiet < TYPING_MS\)/, "nor while a remark is being typed");
+  assert.match(auto, /await onSave\(p\)/, "the same save as the button");
+  assert.match(page, /lastChange\.current\.set\(p\.pointKey, Date\.now\(\)\);\n    later\(p\.pointKey,/, "every change waits for the next pause");
+  assert.match(page, /if \(!on\) later\(p\.pointKey, AUTOSAVE_MS\);/, "closing the list or leaving the box saves it");
+  assert.match(page, /onCancel: \(p\) => \{ clearTimeout\(timers\.current\.get\(p\.pointKey\)\);/, "Cancel stops the waiting save");
+  const open = page.slice(page.indexOf("const open = useCallback"), page.indexOf("const open = useCallback") + 300);
+  assert.match(open, /stopTimers\(\);/, "nothing of one record is saved into another");
+
+  const section = src("src/components/robo/cleaning/CleaningSection.tsx");
+  assert.match(section, /onOpenChange=\{\(open\) => onBusy\?\.\(p, "operators", open\)\}/);
+  assert.match(section, /onFocus=\{\(\) => onBusy\?\.\(p, "remark", true\)\} onBlur=\{\(\) => onBusy\?\.\(p, "remark", false\)\}/);
+  assert.match(section, /The row then saves on its own\./);
+  assert.match(section, /Saves on its own when you finish this row/);
+  assert.match(section, /"Saving…" : "Save now"/);
+  assert.match(src("src/components/robo/cleaning/OperatorPicker.tsx"), /useEffect\(\(\) => \(\) => \{ if \(was\.current\) tell\.current\?\.\(false\); \}, \[\]\);/);
 });
