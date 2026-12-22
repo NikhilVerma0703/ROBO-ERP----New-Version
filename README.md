@@ -36,8 +36,9 @@ development and manual testing.
   CR-019 (a shift belongs to the date of its In-Time, and the table in neutral
   greys with larger names), CR-020 (every operator listed, last night's
   shift under the table for the hours after midnight, and Output /
-  Productivity) and CR-021 (Attendance in the look of the owner's picture:
-  navy table heads, banded rows, Enter and Edit buttons). CR-005,
+  Productivity), CR-021 (Attendance in the look of the owner's picture:
+  navy table heads, banded rows, Enter and Edit buttons) and CR-023 (its
+  operator names larger, its rows taller). CR-005,
   CR-006, CR-009, CR-011, CR-012 and CR-015 each add a migration: run
   `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
