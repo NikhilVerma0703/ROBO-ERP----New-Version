@@ -8,7 +8,7 @@ import { currentUser, mayManageCleaning } from "@/lib/rbac";
 import { isUniqueViolation } from "@/lib/robo/masterNames";
 import {
   COMPLETED, FINISH_FIRST, MAINTENANCE, ONGOING, PENDING, PRODUCTION, ROW_CHANGED, NOTHING_TO_CLEAR, NOTHING_TO_SAVE,
-  RECORD_CLEARED_THERE, RECORD_GONE, moveProblem, recordTaken,
+  RECORD_CLEARED_THERE, RECORD_GONE, moveProblem, recordTaken, CLEANING_SECTIONS, scopeOf, scopeProblem, scopedPoints, storedScope,
   cleanDesignName, cleanRemark, correctionProblem, designKeyOf, emptySession, followMaster, freshPoint, hasRecord,
   placeLines, pointSaveProblem, showDate, stampOf, statusLabel,
   type CleaningPointSeed, type CorrectionLine, type MasterPoint, type OperatorRef, type PointSave, type PointStatus,
@@ -111,6 +111,7 @@ function sessionView(s: LoadedSession, master: readonly MasterPoint[]): SessionV
     designName: s.designName,
     startedAt: started ? stampOf(s.createdAt) : null,
     lastSavedAt: started ? stampOf(s.updatedAt) : null,
+    sections: scopeOf(s.sections),
     points: s.listFixedAt ? kept : followMaster(kept, master, hasRecord, freshPoint),
   };
 }
@@ -152,7 +153,7 @@ export async function cleaningAnswer(session: SessionView | null) {
 /* ── The records kept ──────────────────────────────────────────────── */
 
 const LIGHT = {
-  id: true, date: true, designName: true, updatedAt: true, listFixedAt: true,
+  id: true, date: true, designName: true, updatedAt: true, listFixedAt: true, sections: true,
   points: {
     where: { removedAt: null },
     orderBy: { position: "asc" },
@@ -188,7 +189,7 @@ export async function unfinishedSessions(tx: Tx | typeof prisma, except: { date:
   if (!rows.length) return [];
   const master = await masterPoints(tx);
   return rows.map((s) => {
-    const points = lightPoints(s, master);
+    const points = scopedPoints(lightPoints(s, master), scopeOf(s.sections));
     return { date: s.date, designName: s.designName, total: points.length, pending: countOf(points, PENDING), ongoing: countOf(points, ONGOING) };
   });
 }
@@ -233,7 +234,7 @@ export async function listSessions(q: string): Promise<{ sessions: SessionSummar
   return {
     more: rows.length > LIST_SIZE,
     sessions: rows.slice(0, LIST_SIZE).map((s) => {
-      const points = lightPoints(s, master);
+      const points = scopedPoints(lightPoints(s, master), scopeOf(s.sections));
       return {
         id: s.id,
         date: s.date,
@@ -286,13 +287,20 @@ async function followList(tx: Tx, sessionId: string, master: readonly MasterPoin
   if (was.size) await tx.roboCleaningPoint.updateMany({ where: { id: { in: [...was.values()].map((p) => p.id) } }, data: { removedAt: new Date() } });
 }
 
-/** Notes whether every point is Completed now, and fixes the list of points the first time they all are. */
+/**
+ * Notes whether every point is Completed now, and fixes the list of points the
+ * first time they all are. Only the points of the record's scope count (CR-024).
+ */
 async function settle(tx: Tx, sessionId: string): Promise<void> {
   const s = await tx.roboCleaningSession.findUniqueOrThrow({
     where: { id: sessionId },
-    select: { finished: true, listFixedAt: true, updatedAt: true, points: { where: { removedAt: null }, select: { updates: { where: LIVE, orderBy: NEWEST, take: 1, select: { status: true } } } } },
+    select: {
+      finished: true, listFixedAt: true, updatedAt: true, sections: true,
+      points: { where: { removedAt: null }, select: { sectionKey: true, updates: { where: LIVE, orderBy: NEWEST, take: 1, select: { status: true } } } },
+    },
   });
-  const finished = s.points.length > 0 && s.points.every((p) => p.updates[0]?.status === COMPLETED);
+  const points = scopedPoints(s.points, scopeOf(s.sections));
+  const finished = points.length > 0 && points.every((p) => p.updates[0]?.status === COMPLETED);
   if (finished === s.finished) return;
   await tx.roboCleaningSession.update({
     where: { id: sessionId },
@@ -519,6 +527,40 @@ export async function moveRecord(from: RecordRef, to: RecordRef): Promise<void> 
     if (isUniqueViolation(e)) throw new CleaningRefused(recordTaken({ date: to.date, designName: name }), 409);
     throw e;
   }
+}
+
+/* ── Cleaning Scope Selection (CR-024) ─────────────────────────────── */
+
+const SCOPE_UNSAVED = "Nothing is saved on this record yet: its sections are saved with its first row.";
+const scopeText = (sections: readonly string[]) => CLEANING_SECTIONS.filter((s) => sections.includes(s.key)).map((s) => s.name).join(", ");
+
+/**
+ * Saves the sections a record covers, for every role. Only a record in the
+ * database: like every record, one is written by its first save, so the page
+ * holds the ticks of a record with nothing saved yet and sends them right
+ * after that save. Only the scope is written: nothing on the record is
+ * changed or deleted, and whether it is finished is worked out again for it.
+ */
+export async function saveScope(ref: RecordRef, picked: unknown): Promise<void> {
+  const problem = scopeProblem(picked);
+  if (problem) throw new CleaningRefused(problem);
+  const sections = storedScope(picked as string[]);
+  const by = await recordedBy();
+  await inTransaction(async (tx) => {
+    const was = await tx.roboCleaningSession.findUnique({
+      where: { date_designKey: { date: ref.date, designKey: designKeyOf(ref.designName) } },
+      select: { id: true, designName: true, sections: true },
+    });
+    if (!was) throw new CleaningRefused(SCOPE_UNSAVED, 404);
+    if (scopeText(scopeOf(was.sections)) === scopeText(scopeOf(sections))) return;
+    await tx.roboCleaningSession.update({ where: { id: was.id }, data: { sections } });
+    await logActionTx(tx, {
+      kind: "edit", model: "RoboCleaningSession",
+      summary: `Cleaning ${showDate(ref.date)}, ${was.designName}: sections ${scopeText(scopeOf(sections))}`,
+      payload: { sessionId: was.id, from: scopeOf(was.sections), to: scopeOf(sections), by },
+    });
+    await settle(tx, was.id);
+  });
 }
 
 export interface PhotoInput {

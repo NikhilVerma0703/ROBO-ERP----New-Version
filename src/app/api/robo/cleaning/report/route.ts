@@ -1,5 +1,5 @@
 import { roboCleaningGate, roboGate } from "@/lib/rbac";
-import { sessionProblem } from "@/lib/robo/cleaning";
+import { inScope, sessionProblem } from "@/lib/robo/cleaning";
 import { readSession, savedSessions } from "@/lib/robo/cleaningDb";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -19,6 +19,7 @@ export async function GET(req: Request) {
   if (date === null && design === null) return json({ sessions: await savedSessions() });
   const problem = sessionProblem(date, design);
   if (problem) return json({ error: problem }, 400);
-  const session = await readSession(date!, design!);
+  // The sections of its Cleaning Scope Selection only (CR-024).
+  const session = inScope(await readSession(date!, design!));
   return session.startedAt ? json({ session }) : json({ error: "No cleaning record was saved for that date and name." }, 404);
 }

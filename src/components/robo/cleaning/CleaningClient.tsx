@@ -20,13 +20,19 @@
  * Production / Design Name. "Edit Date & Name" turns the two boxes from
  * opening a record into correcting the open one, until Save or Cancel. And a
  * row saves itself once it is filled in and left: no button has to be pressed.
+ *
+ * CR-024: Cleaning Scope Selection, for every role. The sections ticked are the
+ * Robos and areas used in that production; only their points are drawn and
+ * counted. A tick is saved with the record at once, or, on a record with
+ * nothing saved yet, right after its first save. Nothing saved in a section
+ * left unticked is touched: it is drawn again once ticked again.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toast } from "@/components/Toast";
 import { PhotoEditor, type PhotoEdits } from "@/components/robo/trial/PhotoEditor";
 import { DESIGN_SUGGESTIONS } from "@/lib/robo/design-presets";
 import {
-  FINISH_FIRST, RECORD_SAME, bySection, cleanDesignName, designKeyOf, emptySession, moveProblem, pointSaveProblem, sessionProblem, showDate, stampOf,
+  CLEANING_SECTIONS, FINISH_FIRST, RECORD_SAME, bySection, cleanDesignName, designKeyOf, emptySession, moveProblem, pointSaveProblem, scopedPoints, sessionProblem, showDate, stampOf,
   type CleaningPhotoView, type MasterPoint, type OperatorRef, type PointView, type SessionView, type UnfinishedView,
 } from "@/lib/robo/cleaning";
 import { CleaningKpis } from "./CleaningKpis";
@@ -70,6 +76,16 @@ const readDrafts = (date: string, design: string): DraftBook => {
 };
 const keepDrafts = ({ key, rows }: DraftBook) => { if (key) writeStore("sessionStorage", key, Object.keys(rows).length ? rows : null); };
 
+/** Sections ticked and not yet saved (CR-024), with the record they are for. */
+interface ScopeDraft { key: string; sections: string[] }
+const scopeKey = (date: string, design: string) => `robo-cleaning-scope:${date}|${designKeyOf(design)}`;
+const readScope = (date: string, design: string): ScopeDraft | null => {
+  const sections = readStore<string[]>("sessionStorage", scopeKey(date, design));
+  return Array.isArray(sections) && sections.length ? { key: scopeKey(date, design), sections } : null;
+};
+const keepScope = (d: ScopeDraft | null, key: string) => writeStore("sessionStorage", key, d?.sections ?? null);
+const sameScope = (a: readonly string[], b: readonly string[]) => a.join() === b.join();
+
 interface PhotoJob { pointKey: string; title: string; src: string; file?: File; fromId?: string; edits?: unknown; notes?: string | null }
 
 const UNREACHABLE = "The server could not be reached. What you filled in is still here; try again.";
@@ -97,6 +113,13 @@ export function CleaningClient({ master, incharge }: {
   const [renaming, setRenaming] = useState<{ date: string; designName: string } | null>(null);
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState("");
+  /**
+   * Cleaning Scope Selection (CR-024): the sections as ticked until the server
+   * has them. Kept in sessionStorage too, for a record with nothing saved yet.
+   */
+  const [scopeDraft, setScopeDraft] = useState<ScopeDraft | null>(null);
+  const [scopeError, setScopeError] = useState("");
+  const [scopeBusy, setScopeBusy] = useState(false);
 
   const [history, setHistory] = useState<string | null>(null);
   /** The row open in the incharge's Edit or Clear. */
@@ -158,6 +181,8 @@ export function CleaningClient({ master, incharge }: {
     setLoadError("");
     setRenaming(null);
     setRenameError("");
+    setScopeDraft(readScope(nextDate, nextDesign));
+    setScopeError("");
     setHistory(null);
     setViewing(null);
     setActing(null);
@@ -206,7 +231,7 @@ export function CleaningClient({ master, incharge }: {
         take(d);
         setDate(d.session?.date ?? stampOf(new Date(d.now)).date);
         setDesign(d.session?.designName ?? "");
-        if (d.session) setBook(readDrafts(d.session.date, d.session.designName));
+        if (d.session) { setBook(readDrafts(d.session.date, d.session.designName)); setScopeDraft(readScope(d.session.date, d.session.designName)); }
         setLoading(false);
       })
       .catch(() => {
@@ -370,6 +395,52 @@ export function CleaningClient({ master, incharge }: {
 
   /* ── The incharge's Date and Name correction (CR-022) ────────────── */
 
+  /* ── Cleaning Scope Selection (CR-024) ─────────────────────────────
+     A tick shows at once, for every role. It is sent at once on a record in
+     the database; on one with nothing saved yet it waits for the first save,
+     which writes the record, as everywhere on this page. One send at a time:
+     ticks made meanwhile go in the next. */
+  const openKey = session ? scopeKey(session.date, session.designName) : null;
+  const ticked = scopeDraft && scopeDraft.key === openKey ? scopeDraft.sections : null;
+
+  const toggleSection = (key: string) => {
+    if (!session || !openKey) return;
+    const was = ticked ?? session.sections;
+    const next = CLEANING_SECTIONS.map((s) => s.key).filter((k) => (k === key ? !was.includes(k) : was.includes(k)));
+    if (!next.length) return; // at least one stays ticked
+    const d = sameScope(next, session.sections) && !scopeBusy ? null : { key: openKey, sections: next };
+    setScopeDraft(d);
+    keepScope(d, openKey);
+    setScopeError("");
+  };
+
+  useEffect(() => {
+    if (!session?.id || !openKey || !ticked || scopeBusy) return;
+    const sent = ticked, record = opened.current, mine = ++turn.current;
+    const done = (failed: string | null) => {
+      setScopeBusy(false);
+      if (record !== opened.current) return;
+      if (failed) setScopeError(failed);
+      // Taken off only if not ticked again meanwhile: then this runs again with the newer ticks.
+      setScopeDraft((d) => (d && d.key === openKey && (failed || sameScope(d.sections, sent)) ? (keepScope(null, openKey), null) : d));
+    };
+    setScopeBusy(true);
+    fetch("/api/robo/cleaning/scope", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ date: session.date, designName: session.designName, sections: sent }),
+    })
+      .then(async (res) => {
+        const data = (await res.json()) as CleaningPayload & { error?: string };
+        if (record === opened.current) {
+          if (data.session) take(data);
+          if (mine !== turn.current) void refresh(); // a row or photo was saved in between
+        }
+        done(res.ok ? null : data.error ?? "The sections did not save. Try again.");
+      })
+      .catch(() => done("The server could not be reached. The sections were not saved; try again."));
+  }, [session, openKey, ticked, scopeBusy, take, refresh]);
+
   const saveRename = async () => {
     if (!renaming || !current || renameBusy) return;
     const to = { date: renaming.date, designName: cleanDesignName(renaming.designName) };
@@ -529,7 +600,11 @@ export function CleaningClient({ master, incharge }: {
 
   const blank = useMemo(() => emptySession("", "", master), [master]);
   const view = session ?? blank;
-  const sections = bySection(view.points);
+  /** The sections ticked in Cleaning Scope Selection, and only their points (CR-024). */
+  const scope = ticked ?? view.sections;
+  const shown = scopedPoints(view.points, scope);
+  const scopeOff = !session || loading || blocked.length > 0 || renaming !== null;
+  const sections = bySection(shown);
   const pointOf = (key: string) => view.points.find((p) => p.pointKey === key) ?? null;
   const historyPoint = history ? pointOf(history) : null;
   const actingPoint = acting ? pointOf(acting.pointKey) : null;
@@ -611,9 +686,28 @@ export function CleaningClient({ master, incharge }: {
           {blocked.length > 0 && !loading && <FinishFirst records={blocked} onOpen={(d, n) => void open(d, n)} />}
         </section>
 
+        <section aria-labelledby="cleaning-scope" className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+          <h2 id="cleaning-scope" className={heading}>Cleaning Scope Selection</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Tick the Robos and areas used in this production; at least one stays ticked. Only their cleaning points are shown and counted, and anything saved in a section left unticked is kept.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {CLEANING_SECTIONS.map((s) => {
+              const on = scope.includes(s.key), last = on && scope.length === 1;
+              return (
+                <label key={s.key} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition ${on ? "border-brand bg-brand/5 text-gray-900" : "border-gray-300 bg-white text-gray-500"} ${scopeOff || last ? "" : "cursor-pointer hover:border-brand"} ${scopeOff ? "opacity-60" : ""}`}>
+                  <input type="checkbox" checked={on} disabled={scopeOff || last} onChange={() => toggleSection(s.key)} className="h-4 w-4 accent-brand" />
+                  {s.name}
+                </label>
+              );
+            })}
+          </div>
+          {scopeError && <p role="alert" className="mt-2 text-sm font-medium text-red-700">{scopeError}</p>}
+        </section>
+
         <section aria-labelledby="cleaning-kpis">
           <h2 id="cleaning-kpis" className={`mb-3 ${heading}`}>Cleaning Status</h2>
-          <CleaningKpis points={view.points} record={session ? `${showDate(session.date)}, ${session.designName}` : ""} onGoTo={goTo} />
+          <CleaningKpis points={shown} record={session ? `${showDate(session.date)}, ${session.designName}` : ""} onGoTo={goTo} />
         </section>
 
         <section aria-labelledby="cleaning-table">

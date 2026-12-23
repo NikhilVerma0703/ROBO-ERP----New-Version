@@ -36,6 +36,42 @@ export const CLEANING_SECTIONS: readonly { key: string; name: string }[] = [
   { key: "pigment", name: "PIGMENT ROOM" },
 ];
 
+/* ── Cleaning Scope Selection (CR-024) ─────────────────────────────────
+   A record covers the sections ticked for it: the Robos and areas used in
+   that production. Only their points are shown, counted and needed to
+   finish; the other sections' rows are kept, hidden, as they are. */
+
+/** Every section, in the sheet's order: what a new record covers. */
+export const ALL_SECTIONS: readonly string[] = CLEANING_SECTIONS.map((s) => s.key);
+
+export const NEED_SCOPE = "Tick at least one section.";
+
+/** The sections a record covers, in the sheet's order. Nothing stored means all of them. */
+export function scopeOf(stored: readonly string[]): string[] {
+  const picked = ALL_SECTIONS.filter((k) => stored.includes(k));
+  return picked.length ? picked : [...ALL_SECTIONS];
+}
+
+/** What is wrong with a scope sent to be saved, or null. */
+export function scopeProblem(v: unknown): string | null {
+  if (!Array.isArray(v) || !v.length) return NEED_SCOPE;
+  if (v.some((k) => typeof k !== "string" || !ALL_SECTIONS.includes(k)) || new Set(v).size !== v.length) return "That section is not on the cleaning sheet. Reload the page.";
+  return null;
+}
+
+/** As it is stored: all sections ticked is stored as none, the same as every record before CR-024. */
+export const storedScope = (picked: readonly string[]): string[] => {
+  const sections = scopeOf(picked);
+  return sections.length === ALL_SECTIONS.length ? [] : sections;
+};
+
+/** The points of the sections ticked. */
+export const scopedPoints = <T extends Pick<CleaningPointSeed, "sectionKey">>(points: readonly T[], sections: readonly string[]): T[] =>
+  points.filter((p) => sections.includes(p.sectionKey));
+
+/** A record with only the points of its scope: what the report and its files show. */
+export const inScope = (s: SessionView): SessionView => ({ ...s, points: scopedPoints(s.points, s.sections) });
+
 /** One row of the Master List. Its id is the `pointKey` the records hold. */
 export interface MasterPoint {
   id: string;
@@ -242,6 +278,9 @@ export interface SessionView {
   designName: string;
   startedAt: Stamp | null;
   lastSavedAt: Stamp | null;
+  /** The sections ticked in Cleaning Scope Selection, in the sheet's order (CR-024). */
+  sections: string[];
+  /** Every point of the record, the sections not ticked included: `scopedPoints` picks the ones shown. */
   points: PointView[];
 }
 
@@ -258,6 +297,7 @@ export function emptySession(date: string, designName: string, master: readonly 
     designName,
     startedAt: null,
     lastSavedAt: null,
+    sections: [...ALL_SECTIONS],
     points: sheetPoints(master).map(freshPoint),
   };
 }

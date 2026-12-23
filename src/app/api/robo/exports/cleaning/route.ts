@@ -1,5 +1,5 @@
 import { roboCleaningGate, roboGate } from "@/lib/rbac";
-import { sessionProblem } from "@/lib/robo/cleaning";
+import { inScope, sessionProblem } from "@/lib/robo/cleaning";
 import { readSession } from "@/lib/robo/cleaningDb";
 import { cleaningExcel } from "@/lib/robo/cleaningExcel";
 import { cleaningPdf } from "@/lib/robo/cleaningPdf";
@@ -13,8 +13,9 @@ import { reportFileName } from "@/lib/robo/cleaningReport";
  * GET /api/robo/exports/cleaning?date=&design=&format=excel|pdf: the Cleaning
  * Check Sheet of one record as a file, its photos in it (CR-012). With
  * `remarks=maintenance|production`, only the remarks of that kind (CR-014),
- * each with its point's photos (CR-022). The incharge's, like every export
- * under /api/robo/exports.
+ * each with its point's photos (CR-022). Only the sections of the record's
+ * Cleaning Scope Selection (CR-024). The incharge's, like every export under
+ * /api/robo/exports.
  */
 export async function GET(req: Request) {
   const refused = await roboGate();
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
   const problem = sessionProblem(date, design) ?? (format === "excel" || format === "pdf" ? null : "Choose Excel or PDF.")
     ?? (remarks === null || isRemarkReport(remarks) ? null : "Choose the remarks for maintenance or for production.");
   if (problem) return Response.json({ error: problem }, { status: 400 });
-  const session = await readSession(date!, design!);
+  const session = inScope(await readSession(date!, design!));
   if (!session.startedAt) return Response.json({ error: "No cleaning record was saved for that date and name." }, { status: 404 });
 
   const pdf = format === "pdf";

@@ -526,6 +526,11 @@ model RoboCleaningSession {
   /// When it was first finished. Until then the record follows the Master List;
   /// from then on it keeps the list it was finished with.
   listFixedAt DateTime?
+  /// The sections this record covers, the keys of CLEANING_SECTIONS ticked in
+  /// Cleaning Scope Selection (CR-024). Empty: all of them, as every record
+  /// before CR-024 and every new one. Only these sections' points are shown,
+  /// counted and needed to finish; the others' rows are kept as they are.
+  sections    String[]  @default([])
   points     RoboCleaningPoint[]
 
   @@unique([date, designKey])
