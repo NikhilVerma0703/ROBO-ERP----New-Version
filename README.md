@@ -37,10 +37,16 @@ development and manual testing.
   greys with larger names), CR-020 (every operator listed, last night's
   shift under the table for the hours after midnight, and Output /
   Productivity), CR-021 (Attendance in the look of the owner's picture:
-  navy table heads, banded rows, Enter and Edit buttons) and CR-023 (its
-  operator names larger, its rows taller). CR-005,
-  CR-006, CR-009, CR-011, CR-012 and CR-015 each add a migration: run
-  `npx prisma migrate deploy`.
+  navy table heads, banded rows, Enter and Edit buttons), CR-022 (Cleaning:
+  reference photos in the remarks downloads, a saved record's Date and Name
+  editable, Saved records bold and highlighted, each download button busy on
+  its own, and rows that save themselves), CR-023 (Attendance's operator
+  names larger, its rows taller), CR-024 (Cleaning Scope Selection: a record
+  covers only the sections ticked), CR-025 (the Downloads page in a cleaner
+  layout, its four subsections in bordered panels; nothing it does changed)
+  and CR-026 (Attendance's three explanatory notes taken off, in Chromia too).
+  CR-005, CR-006, CR-009, CR-011, CR-012, CR-015 and CR-024 each add a
+  migration: run `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
   Every request runs as one local admin user, so every control is visible.
 - **No Docker.** You need Node.js and a local PostgreSQL.
