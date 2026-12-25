@@ -2,10 +2,11 @@
 // The filter bar shared by Reports and Downloads: Batch Number first, then
 // Production Date (All / Date Wise / Date Range). One component so the two
 // screens can never drift in order, wording, or behaviour — change (4)/(6).
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { ReportMode } from "@/lib/robo/reportQuery";
 import { batchNosMatch } from "@/lib/robo/batchNo";
 import { designMatchKey } from "@/lib/robo/referenceSheet";
+import { control, fieldLabel } from "@/components/robo/downloadsParts";
 
 const input =
   "rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm transition focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20";
@@ -104,24 +105,58 @@ interface Props {
   /** The design the batch in the box ran, shown beside it. Omitted on screens
    *  that do not ask for it, so Downloads reads exactly as it did. */
   designName?: string;
+  /**
+   * How the two filters are laid out. `rows`, the default, is the bar as it
+   * always was, a label beside each (Reports). `fields` puts a label above
+   * each, the two side by side on a wide screen, as the rest of the Downloads
+   * page lays out its boxes (CR-025). The boxes, their order, wording and
+   * behaviour are the same either way; only where they sit differs.
+   */
+  layout?: "rows" | "fields";
 }
 
 export function RoboReportFilters({
-  mode, setMode, date, setDate, from, setFrom, to, setTo, batch, setBatch, batchOptions, designName,
+  mode, setMode, date, setDate, from, setFrom, to, setTo, batch, setBatch, batchOptions, designName, layout = "rows",
 }: Props) {
   const typed = batch.trim();
+  const fields = layout === "fields";
+  const box = fields ? control : input;
+  // In `fields` the link sits at the end of the label, so the box keeps its
+  // width when it appears; min-h-0 keeps the tablets' 44px tap rule from
+  // stretching that label row (globals.css). tap-area grows its touch area
+  // without moving anything, and before:!-bottom-1 stops it short of the box
+  // under it, so a tap on the box never clears the batch (as Daily Activities).
+  const clear = typed && (
+    <button
+      type="button"
+      onClick={() => setBatch("")}
+      className={`${fields ? "tap-area min-h-0 before:!-bottom-1 " : ""}text-xs font-medium text-gray-500 underline hover:text-gray-700`}
+    >
+      Clear
+    </button>
+  );
+  /** In `fields`, boxes that belong together are held in a wrapper; `rows` leaves them in the row, as they always were. */
+  const group = (className: string, children: ReactNode) => (fields ? <div className={className}>{children}</div> : children);
   return (
-    <div className="flex flex-col gap-3">
+    <div className={fields ? "grid gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]" : "flex flex-col gap-3"}>
       {/* 1 ── Batch Number (a dropdown of every batch, plus free typing) ── */}
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="w-32 text-sm font-medium text-gray-700">Batch Number</label>
+      <div className={fields ? "min-w-0" : "flex flex-wrap items-center gap-3"}>
+        {fields ? (
+          <div className="mb-1.5 flex items-center justify-between gap-3">
+            <label htmlFor="downloads-batch" className={fieldLabel}>Batch Number</label>
+            {clear}
+          </div>
+        ) : (
+          <label className="w-32 text-sm font-medium text-gray-700">Batch Number</label>
+        )}
         <input
+          id={fields ? "downloads-batch" : undefined}
           list="robo-batch-options"
           value={batch}
           onChange={(e) => setBatch(e.target.value)}
           placeholder="All batches — pick or type"
           aria-label="Batch number"
-          className={input}
+          className={fields ? `${box} w-full` : input}
         />
         <datalist id="robo-batch-options">
           {batchOptions.map((b) => <option key={b} value={b} />)}
@@ -133,41 +168,46 @@ export function RoboReportFilters({
             A batch nobody recognises says so rather than going blank, which
             would read as "still loading". */}
         {designName !== undefined && typed && (
-          <span className="flex items-baseline gap-2 text-sm" aria-live="polite">
+          <span className={`flex items-baseline gap-2 text-sm${fields ? " mt-2" : ""}`} aria-live="polite">
             <span className="text-gray-400">Design</span>
             {designName
               ? <span className="font-semibold text-gray-900">{designName}</span>
               : <span className="text-gray-400">— no batch on record</span>}
           </span>
         )}
-        {typed && (
-          <button
-            type="button"
-            onClick={() => setBatch("")}
-            className="text-xs font-medium text-gray-500 underline hover:text-gray-700"
-          >
-            Clear
-          </button>
-        )}
+        {!fields && clear}
       </div>
 
       {/* 2 ── Production Date (All / Date Wise / Date Range) ── */}
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="w-32 text-sm font-medium text-gray-700">Production Date</label>
-        <select value={mode} onChange={(e) => setMode(e.target.value as ReportMode)} className={input}>
-          <option value="ALL">All</option>
-          <option value="DATE">Date Wise</option>
-          <option value="RANGE">Date Range</option>
-        </select>
-        {mode === "DATE" && (
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={input} />
-        )}
-        {mode === "RANGE" && (
+      <div className={fields ? "min-w-0" : "flex flex-wrap items-center gap-3"}>
+        {/* In `fields` the labels name their boxes for a screen reader; in `rows`
+            the attributes are left off, so Reports' bar is the HTML it was. */}
+        <label htmlFor={fields ? "downloads-production-date" : undefined} className={fields ? `mb-1.5 block ${fieldLabel}` : "w-32 text-sm font-medium text-gray-700"}>Production Date</label>
+        {group(
+          "flex flex-wrap items-center gap-2",
           <>
-            <input type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} className={input} />
-            <span className="text-sm text-gray-400">to</span>
-            <input type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} className={input} />
-          </>
+            <select id={fields ? "downloads-production-date" : undefined} value={mode} onChange={(e) => setMode(e.target.value as ReportMode)} className={box}>
+              <option value="ALL">All</option>
+              <option value="DATE">Date Wise</option>
+              <option value="RANGE">Date Range</option>
+            </select>
+            {mode === "DATE" && (
+              <input type="date" aria-label={fields ? "Date" : undefined} value={date} onChange={(e) => setDate(e.target.value)} className={box} />
+            )}
+            {mode === "RANGE" && (
+              <>
+                <input type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} className={box} />
+                {/* "to" wraps with the date it introduces, never left at a line's end. */}
+                {group(
+                  "flex items-center gap-2",
+                  <>
+                    <span className="text-sm text-gray-400">to</span>
+                    <input type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} className={box} />
+                  </>,
+                )}
+              </>
+            )}
+          </>,
         )}
       </div>
     </div>

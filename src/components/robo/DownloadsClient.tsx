@@ -8,6 +8,7 @@ import { robotDelayPie } from "@/lib/robo/referenceSheet";
 import { RoboReportFilters, useRoboBatchOptions } from "@/components/robo/RoboReportFilters";
 import { CleaningReport } from "@/components/robo/cleaning/CleaningReport";
 import { REPORT_TITLE } from "@/lib/robo/cleaningReport";
+import { Glyph, ICON, Notice, SearchButton, control, fieldLabel } from "@/components/robo/downloadsParts";
 
 // The Robot Delay pie pulls in Recharts, so it loads only when a Reference Sheet
 // result actually has robot delays — the same next/dynamic pattern the Reports
@@ -68,23 +69,102 @@ function Field({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** A section heading, so the three subsections read as three things. */
+/**
+ * A subsection's heading: its icon in a tinted tile, the title and a line on
+ * what it is for, ruled off from the panel's contents. The same for all four
+ * (CR-025), so they read as four parts of one page; `icon` is one of
+ * downloadsParts' ICON paths.
+ */
 function SectionHead({ icon, title, blurb }: { icon: string; title: string; blurb: string }) {
   return (
-    <div className="mb-3">
-      <div className="flex items-center gap-2">
-        <span className="text-xl">{icon}</span>
-        <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+    <div className="mb-5 flex items-start gap-3 border-b border-gray-200 pb-4">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand ring-1 ring-inset ring-brand/15">
+        <Glyph d={icon} />
+      </span>
+      <div className="min-w-0">
+        {/* Bold, in the brand teal, so the four names stand out (the owner's ask). */}
+        <h2 className="text-lg font-bold leading-snug tracking-tight text-brand">{title}</h2>
+        <p className="mt-0.5 text-sm text-gray-500">{blurb}</p>
       </div>
-      <p className="mt-0.5 text-sm text-gray-500">{blurb}</p>
     </div>
   );
 }
 
-const searchInput =
-  "flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none";
-const searchBtn =
-  "rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold tracking-wide text-white transition hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50";
+/**
+ * A figure tile, the one Slab Records' counts and QC's batch figures share.
+ * Label at the top, figure at the bottom, so a row of them lines up even
+ * when a long label wraps.
+ */
+function Stat({ label, value, className = "" }: { label: string; value: string; className?: string }) {
+  return (
+    <div className={`flex flex-col justify-between rounded-xl border border-gray-200/80 bg-slate-50/70 px-4 py-3 ${className}`}>
+      <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="mt-1.5 break-words text-xl font-semibold tracking-tight text-gray-900 tabular-nums">{value}</p>
+    </div>
+  );
+}
+
+const excelButton =
+  "inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-green-700 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50";
+
+/**
+ * One of the two Excel files under the filters: what it is, the sheets the
+ * workbook holds (as the export routes write them), and its button. The tile
+ * tells the two apart at a glance; the buttons are Excel green, a shade
+ * darker than the Cleaning sheet's so white on it reads (5:1, not 3.3:1). They
+ * keep the browser's own focus ring, like every other button in the ERP.
+ */
+function ExportCard({ icon, tone, title, blurb, sheets, disabled, empty, onDownload }: {
+  icon: string; tone: "brand" | "amber"; title: string; blurb: string; sheets: readonly string[];
+  disabled: boolean;
+  /** Said under the button while it is greyed out for want of records. Its
+   *  line is kept when there is nothing to say, so the two buttons stay level
+   *  and neither jumps while the counts reload. */
+  empty: string | null;
+  onDownload: () => void;
+}) {
+  const tile = tone === "amber" ? "bg-amber-50 text-amber-600 ring-amber-600/15" : "bg-brand/10 text-brand ring-brand/15";
+  return (
+    <Card className="flex flex-col">
+      <div className="flex items-start gap-3">
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ${tile}`}>
+          <Glyph d={icon} />
+        </span>
+        <div className="min-w-0">
+          <h3 className="font-semibold text-gray-800">{title}</h3>
+          <p className="mt-0.5 text-sm text-gray-500">{blurb}</p>
+        </div>
+      </div>
+      <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+        <span className="rounded-md bg-green-50 px-1.5 py-0.5 font-semibold text-green-700 ring-1 ring-inset ring-green-600/20">XLSX</span>
+        {sheets.join(" · ")}
+      </p>
+      <div className="mt-auto pt-5">
+        <button onClick={onDownload} disabled={disabled} className={excelButton}>
+          <Glyph d={ICON.download} className="h-4 w-4" />
+          Download Excel
+        </button>
+        <p className="mt-2 min-h-4 text-center text-xs text-gray-500">{empty}</p>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Each of the four subsections is a bordered panel of its own, so where one
+ * ends and the next begins is plain (the owner's ask). Set once, on the page's
+ * direct <section> children, so the sections themselves stay plain elements.
+ */
+const panels =
+  "[&>section]:rounded-2xl [&>section]:border [&>section]:border-gray-300 [&>section]:bg-white [&>section]:p-4 [&>section]:shadow-sm sm:[&>section]:p-6";
+
+/** A search box with its label above it, beside its Search button. */
+const searchField = "flex-1 sm:min-w-[15rem] lg:max-w-xl";
+const searchRow = "flex flex-wrap items-end gap-x-4 gap-y-3";
+/** A heading inside a result: the Reference Sheet's and QC's tables. */
+const subhead = "mb-2 text-sm font-semibold text-gray-800";
+const tableBox = "overflow-x-auto rounded-lg border border-gray-200";
+const tableHead = "border-b border-gray-200 bg-slate-50";
 const th = "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-500";
 const td = "px-3 py-2 text-sm text-gray-700";
 
@@ -190,29 +270,34 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
   const hasDelays = (preview?.delayEvents ?? 0) > 0;
 
   return (
-    // Every section keeps the reading width but the cleaning sheet, whose nine
-    // columns take the page's.
-    <div className="space-y-10 [&>*]:max-w-3xl">
+    // CR-025: every subsection is a bordered panel the page's width, and the
+    // boxes inside keep to a readable width of their own, so a wide screen is
+    // used without stretching a search box across it.
+    <div className={`space-y-6 ${panels}`}>
       {/* ═══ 1. DOWNLOAD SLAB RECORDS ═══════════════════════════════════════ */}
       {/* Renamed only. The filters, the two exports and the query they share are
           untouched — the brief was explicit that this section keeps working
           exactly as it does.
           NOT DRAWN AT ALL for the line tablet (slabExports), rather than drawn
           with disabled buttons: the owner asked for it to be hidden, and a
-          greyed-out card still tells the floor what it is missing. The divider
-          below goes with it, so the page does not open on a rule. */}
+          greyed-out card still tells the floor what it is missing. Its border
+          is its own (no divider between panels), so nothing of it is left. */}
       {slabExports && (
       <section>
         <SectionHead
-          icon="📥"
+          icon={ICON.register}
           title="Download Slab Records"
           blurb="Export robo production and delay records to Excel for the selected filter."
         />
 
         <div className="space-y-5">
           <Card>
-            <h3 className="mb-4 font-semibold text-gray-800">Filters</h3>
+            <div className="mb-4 flex items-center gap-2">
+              <Glyph d={ICON.filter} className="h-4 w-4 text-gray-400" />
+              <h3 className="font-semibold text-gray-800">Filters</h3>
+            </div>
             <RoboReportFilters
+              layout="fields"
               mode={mode} setMode={setMode}
               date={date} setDate={setDate}
               from={from} setFrom={setFrom}
@@ -220,75 +305,66 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
               batch={batch} setBatch={setBatch}
               batchOptions={batchOptions}
             />
-            <p className="mt-2 text-xs text-gray-500">{scopeLabel}</p>
 
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {[
-                { label: "Production Records", value: loading ? "…" : String(preview?.totalSlabs ?? 0) },
-                { label: "Delay Records", value: loading ? "…" : String(preview?.delayEvents ?? 0) },
-                { label: "Total Delay Duration", value: loading ? "…" : fmtDurationLong(preview?.totalDelayMins ?? 0) },
-              ].map(s => (
-                <div key={s.label} className="rounded-lg border border-gray-100 bg-slate-50 px-3 py-2">
-                  <p className="text-xs uppercase tracking-wide text-gray-500">{s.label}</p>
-                  <p className="mt-0.5 text-sm font-semibold text-gray-800">{s.value}</p>
-                </div>
-              ))}
+            {/* What the filters select, and how much of it there is: the counts
+                both files below are made from. */}
+            <div className="-mx-5 mt-5 border-t border-gray-100 px-5 pt-4">
+              <p className="flex items-center gap-1.5 text-xs text-gray-500">
+                <Glyph d={ICON.calendar} className="h-3.5 w-3.5 text-gray-400" />
+                {scopeLabel}
+              </p>
+              <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
+                {[
+                  { label: "Production Records", value: loading ? "…" : String(preview?.totalSlabs ?? 0) },
+                  { label: "Delay Records", value: loading ? "…" : String(preview?.delayEvents ?? 0) },
+                  { label: "Total Delay Duration", value: loading ? "…" : fmtDurationLong(preview?.totalDelayMins ?? 0) },
+                ].map((s, i) => (
+                  // Two counts side by side and the duration under them on a
+                  // narrow screen, so the long duration never squeezes into a third.
+                  <Stat key={s.label} label={s.label} value={s.value} className={i === 2 ? "col-span-2 lg:col-span-1" : ""} />
+                ))}
+              </div>
             </div>
           </Card>
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            <Card className="flex flex-col">
-              <div className="mb-2 flex items-center gap-2">
-                <span className="text-xl">📄</span>
-                <h3 className="font-semibold text-gray-800">Complete Production</h3>
-              </div>
-              <button
-                onClick={() => download(`/api/robo/exports/production${query}`)}
-                disabled={loading || !hasProduction}
-                className="mt-4 w-full rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold tracking-wide text-white transition hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50">
-                📥 DOWNLOAD EXCEL
-              </button>
-              {!loading && !hasProduction && (
-                <p className="mt-2 text-center text-xs text-gray-400">No production records for this filter</p>
-              )}
-            </Card>
-
-            <Card className="flex flex-col">
-              <div className="mb-2 flex items-center gap-2">
-                <span className="text-xl">⏱</span>
-                <h3 className="font-semibold text-gray-800">Delay List</h3>
-              </div>
-              <button
-                onClick={() => download(`/api/robo/exports/delays${query}`)}
-                disabled={loading || !hasDelays}
-                className="mt-4 w-full rounded-lg bg-green-600 px-5 py-2.5 text-sm font-semibold tracking-wide text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50">
-                📥 DOWNLOAD EXCEL
-              </button>
-              {!loading && !hasDelays && (
-                <p className="mt-2 text-center text-xs text-gray-400">No delay records for this filter</p>
-              )}
-            </Card>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <ExportCard
+              icon={ICON.production}
+              tone="brand"
+              title="Complete Production"
+              blurb="Every slab record for the selected filter, with the setup each one ran under."
+              sheets={["Production Records", "Production Setup"]}
+              onDownload={() => download(`/api/robo/exports/production${query}`)}
+              disabled={loading || !hasProduction}
+              empty={!loading && !hasProduction ? "No production records for this filter" : null}
+            />
+            <ExportCard
+              icon={ICON.delays}
+              tone="amber"
+              title="Delay List"
+              blurb="Every delay for the selected filter with its duration, and the totals for each date."
+              sheets={["Delay List", "Date-wise Totals"]}
+              onDownload={() => download(`/api/robo/exports/delays${query}`)}
+              disabled={loading || !hasDelays}
+              empty={!loading && !hasDelays ? "No delay records for this filter" : null}
+            />
           </div>
         </div>
       </section>
       )}
 
-      {slabExports && <hr className="border-gray-200" />}
-
       {/* ═══ 2. CLEANING CHECK SHEET - AFTER PRODUCTION (CR-012) ════════════ */}
       {cleaningReport && (
-        <section className="!max-w-none">
+        <section>
           <CleaningReport heading={
             <SectionHead
-              icon="🧹"
+              icon={ICON.cleaning}
               title={REPORT_TITLE}
               blurb="Find a saved cleaning record by its date and production / design name, view the complete check sheet and download it."
             />
           } />
         </section>
       )}
-
-      {cleaningReport && <hr className="border-gray-200" />}
 
       {/* ═══ 3. REFERENCE SHEET ═════════════════════════════════════════════ */}
       {/* ON THE PAGE, NOT IN A FILE. This used to show four figures and put the
@@ -298,37 +374,37 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
           download is gone. */}
       <section>
         <SectionHead
-          icon="📋"
+          icon={ICON.reference}
           title="Reference Sheet"
           blurb="Search a design to see its latest production run — setup, output and the robot delays that occurred."
         />
 
         <Card className="flex flex-col">
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              value={refDesign}
-              onChange={(e) => { setRefDesign(e.target.value); setRefSearched(false); setRefResult(null); }}
-              onKeyDown={(e) => { if (e.key === "Enter") searchRef(); }}
-              placeholder="Design Name (e.g. Costa)"
-              className={searchInput}
-            />
-            <button onClick={searchRef} disabled={!refDesign.trim() || refLoading} className={searchBtn}>
-              {refLoading ? "Searching…" : "🔍 Search"}
-            </button>
+          <div className={searchRow}>
+            <div className={searchField}>
+              <label htmlFor="reference-design" className={`mb-1.5 block ${fieldLabel}`}>Design Name</label>
+              <input
+                id="reference-design"
+                type="text"
+                value={refDesign}
+                onChange={(e) => { setRefDesign(e.target.value); setRefSearched(false); setRefResult(null); }}
+                onKeyDown={(e) => { if (e.key === "Enter") searchRef(); }}
+                placeholder="e.g. Costa"
+                className={`${control} w-full`}
+              />
+            </div>
+            <SearchButton onClick={searchRef} disabled={!refDesign.trim() || refLoading} busy={refLoading} />
           </div>
 
           {refSearched && !refLoading && !refResult && (
-            <p className="mt-4 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-              No previous production record found
-            </p>
+            <Notice>No previous production record found</Notice>
           )}
 
           {refResult && (
-            <div className="mt-4 space-y-4">
-              <div className="rounded-lg border border-gray-100 bg-slate-50 p-3">
-                <p className="text-xs uppercase tracking-wide text-gray-500">Latest production run</p>
-                <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+            <div className="mt-5 space-y-5">
+              <div className="rounded-xl border border-gray-200/80 bg-slate-50/70 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Latest production run</p>
+                <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3 lg:grid-cols-4">
                   <Field label="Design" value={refResult.designName} />
                   <Field label="Batch No." value={refResult.batchNo ?? "-"} />
                   <Field label="Production Date" value={refResult.productionDate ? formatDate(refResult.productionDate) : "-"} />
@@ -345,13 +421,13 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
 
               {/* Programs — what the Robos were set to for this run. */}
               <div>
-                <p className="mb-1 text-xs font-medium text-gray-500">Programs used</p>
+                <p className={subhead}>Programs used</p>
                 {refResult.programs.length === 0 ? (
                   <p className="text-sm text-gray-500">No program recorded for this run.</p>
                 ) : (
-                  <div className="overflow-x-auto rounded-lg border border-gray-100">
+                  <div className={tableBox}>
                     <table className="w-full">
-                      <thead className="bg-slate-50"><tr><th className={th}>Robo</th><th className={th}>Program</th></tr></thead>
+                      <thead className={tableHead}><tr><th className={th}>Robo</th><th className={th}>Program</th></tr></thead>
                       <tbody className="divide-y divide-gray-100">
                         {refResult.programs.map((p, i) => (
                           <tr key={`${p.robo}-${p.program}-${i}`}>
@@ -368,17 +444,17 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
               {/* Robot delays — every Section G code that occurred in the batch,
                   longest total duration first, then their share as a pie. */}
               <div>
-                <p className="mb-1 text-xs font-medium text-gray-500">
+                <p className={subhead}>
                   Robot delays in this batch — longest first{" "}
-                  <span className="text-gray-400">(Delay Codes → Section G)</span>
+                  <span className="font-normal text-gray-500">(Delay Codes → Section G)</span>
                 </p>
                 {refResult.robotDelays.length === 0 ? (
                   <p className="text-sm text-gray-500">No robot delays were recorded for this batch.</p>
                 ) : (
                   <>
-                  <div className="overflow-x-auto rounded-lg border border-gray-100">
+                  <div className={tableBox}>
                     <table className="w-full">
-                      <thead className="bg-slate-50">
+                      <thead className={tableHead}>
                         <tr>
                           <th className={th}>Code</th><th className={th}>Delay</th><th className={th}>Robo</th>
                           <th className={`${th} text-right`}>Times</th><th className={`${th} text-right`}>Duration</th>
@@ -400,8 +476,8 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
                   {/* Their share of the batch's robot delay time: 1–3 slices, or the
                       top 3 by duration when there are more — the table above
                       still lists every one. */}
-                  <div className="mt-4">
-                    <p className="mb-2 text-xs font-medium text-gray-500">Robot delay share</p>
+                  <div className="mt-5">
+                    <p className={subhead}>Robot delay share</p>
                     <RobotDelayPie pie={robotDelayPie(refResult.robotDelays)} />
                   </div>
                   </>
@@ -412,8 +488,6 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
         </Card>
       </section>
 
-      <hr className="border-gray-200" />
-
       {/* ═══ 4. QC REJECTION ANALYSIS ═══════════════════════════════════════ */}
       {/* Read-only, from the QC module. ROBO-LINE FAULTS ONLY: Spillage and
           Pattern Problem in QC Line are the only QC faults counted or shown
@@ -422,40 +496,40 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
           lib/robo/qcRejection.ts for the matching rules. */}
       <section>
         <SectionHead
-          icon="🔍"
+          icon={ICON.qc}
           title="QC Rejection Analysis"
           blurb="Search a batch number to see how many slabs QC rejected due to the Robo line — Spillage and Pattern Problem in QC Line only."
         />
 
         <Card className="flex flex-col">
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              value={qcBatch}
-              onChange={(e) => { setQcBatch(e.target.value); setQcSearched(false); setQcResult(null); }}
-              onKeyDown={(e) => { if (e.key === "Enter") searchQc(); }}
-              placeholder="Batch Number (e.g. D-1449 or 1449)"
-              className={searchInput}
-            />
-            <button onClick={searchQc} disabled={!qcBatch.trim() || qcLoading} className={searchBtn}>
-              {qcLoading ? "Searching…" : "🔍 Search"}
-            </button>
+          <div className={searchRow}>
+            <div className={searchField}>
+              <label htmlFor="qc-batch" className={`mb-1.5 block ${fieldLabel}`}>Batch Number</label>
+              <input
+                id="qc-batch"
+                type="text"
+                value={qcBatch}
+                onChange={(e) => { setQcBatch(e.target.value); setQcSearched(false); setQcResult(null); }}
+                onKeyDown={(e) => { if (e.key === "Enter") searchQc(); }}
+                placeholder="e.g. D-1449 or 1449"
+                className={`${control} w-full`}
+              />
+            </div>
+            <SearchButton onClick={searchQc} disabled={!qcBatch.trim() || qcLoading} busy={qcLoading} />
           </div>
 
           {qcSearched && !qcLoading && !qcResult && (
-            <p className="mt-4 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-              No production or QC record found for that batch number
-            </p>
+            <Notice>No production or QC record found for that batch number</Notice>
           )}
 
           {qcResult && (
-            <div className="mt-4 space-y-4">
+            <div className="mt-5 space-y-5">
               <div>
-                <p className="mb-2 text-xs uppercase tracking-wide text-gray-500">Batch {qcResult.batchNo}</p>
-                {/* Four small KPI cards — the same tile the filter preview above
-                    uses. Label at the top, figure at the bottom of each card, so
-                    the figures line up even when the long third label wraps. */}
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Batch {qcResult.batchNo}</p>
+                {/* Four KPI tiles — the same tile Slab Records' counts use. Two
+                    by two until the screen is wide enough for the long third
+                    label to sit in a quarter of it. */}
+                <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                   {[
                     { label: "Total Slabs Produced", value: String(qcResult.produced) },
                     { label: "QC Inspected", value: String(qcResult.inspected) },
@@ -465,13 +539,7 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
                       value: qcResult.rejectionRatePct != null ? `${qcResult.rejectionRatePct}%` : "-",
                     },
                   ].map((k) => (
-                    <div
-                      key={k.label}
-                      className="flex flex-col justify-between rounded-lg border border-gray-100 bg-slate-50 px-3 py-2"
-                    >
-                      <p className="text-xs uppercase tracking-wide text-gray-500">{k.label}</p>
-                      <p className="mt-1 text-sm font-semibold text-gray-800">{k.value}</p>
-                    </div>
+                    <Stat key={k.label} label={k.label} value={k.value} />
                   ))}
                 </div>
                 {/* The rate is of every slab PRODUCED (the owner's formula). QC
@@ -487,10 +555,10 @@ export function DownloadsClient({ slabExports = true, cleaningReport = false }: 
               </div>
 
               <div>
-                <p className="mb-1 text-xs font-medium text-gray-500">Robo-line rejection reasons</p>
-                <div className="overflow-x-auto rounded-lg border border-gray-100">
+                <p className={subhead}>Robo-line rejection reasons</p>
+                <div className={tableBox}>
                   <table className="w-full">
-                    <thead className="bg-slate-50">
+                    <thead className={tableHead}>
                       <tr>
                         <th className={th}>Robo-line Rejection Reason</th>
                         <th className={`${th} text-right`}>No. of Slabs</th>

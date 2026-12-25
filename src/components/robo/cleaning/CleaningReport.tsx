@@ -4,19 +4,22 @@
  * find a saved record by its Date and Production / Design Name, read the whole
  * sheet, take it as Excel or PDF, or open it on the Cleaning page to correct it.
  * Each of the two remarks cards also gives its own remarks as a file (CR-014).
+ * The search is drawn in the Downloads page's look (CR-025); the sheet under it
+ * is the Cleaning page's own parts, unchanged.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui";
 import { bySection, designKeyOf, showDate, stampOf, type CleaningPhotoView, type PointView, type SessionView } from "@/lib/robo/cleaning";
+import { SearchButton, control, fieldLabel } from "@/components/robo/downloadsParts";
 import { CleaningKpis } from "./CleaningKpis";
 import { CleaningSection, readOnlyActions } from "./CleaningSection";
 import { DesignNameField } from "./DesignNameField";
 import { PhotoDialog } from "./dialogs";
 import { stampText } from "./parts";
-import { FileButtons, RemarksDownloads, UNREACHABLE, fileButton as btn, reportQuery as query } from "./reportFiles";
+import { FileButtons, RemarksDownloads, UNREACHABLE, reportQuery as query } from "./reportFiles";
 
-const label = "mb-1 block text-sm font-medium text-gray-700";
-const box = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none";
+const label = `mb-1.5 block ${fieldLabel}`;
+const box = `${control} w-full`;
 
 export function CleaningReport({ heading }: { heading: ReactNode }) {
   const [saved, setSaved] = useState<{ date: string; designName: string }[] | null>(null);
@@ -76,32 +79,32 @@ export function CleaningReport({ heading }: { heading: ReactNode }) {
 
   return (
     <>
-      <div className="max-w-3xl">
-        {heading}
-        <Card className="flex flex-col">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="sm:w-48">
-              <label htmlFor="report-date" className={label}>Date</label>
-              <select id="report-date" value={date} disabled={!saved} onChange={(e) => pickDate(e.target.value)} className={box}>
+      {heading}
+      <Card className="flex flex-col">
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+          <div className="w-full sm:w-56">
+            <label htmlFor="report-date" className={label}>Date</label>
+            {/* The arrow the name box beside it draws, so the two read as a pair. */}
+            <div className="relative">
+              <select id="report-date" value={date} disabled={!saved} onChange={(e) => pickDate(e.target.value)} className={`${box} appearance-none pr-9`}>
                 <option value="">{saved ? "Select the date" : "Loading…"}</option>
                 {own.length > 0 && other.length > 0
                   ? <><optgroup label={design}>{own.map(option)}</optgroup><optgroup label="Other dates">{other.map(option)}</optgroup></>
                   : dates.map(option)}
               </select>
+              <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-gray-400">▼</span>
             </div>
-            <div className="min-w-0 flex-1">
-              <label htmlFor="report-design" className={label}>PRODUCTION / DESIGN NAME</label>
-              <DesignNameField id="report-design" value={design} recent={names} names={[]} addNew={false} className={box}
-                placeholder="Search a saved production / design name" onCommit={pickDesign} />
-            </div>
-            <button type="button" onClick={() => void search()} disabled={!date || !design || busy !== null} className={`${btn} bg-brand hover:bg-brand/90`}>
-              {busy === "search" ? "Searching…" : "🔍 Search"}
-            </button>
           </div>
-          {saved?.length === 0 && !error && <p className="mt-4 text-sm text-gray-500">No cleaning record has been saved yet.</p>}
-          {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-        </Card>
-      </div>
+          <div className="flex-1 sm:min-w-[15rem] lg:max-w-xl">
+            <label htmlFor="report-design" className={label}>PRODUCTION / DESIGN NAME</label>
+            <DesignNameField id="report-design" value={design} recent={names} names={[]} addNew={false} className={box}
+              placeholder="Search a saved production / design name" onCommit={pickDesign} />
+          </div>
+          <SearchButton onClick={() => void search()} disabled={!date || !design || busy !== null} busy={busy === "search"} />
+        </div>
+        {saved?.length === 0 && !error && <p className="mt-4 text-sm text-gray-500">No cleaning record has been saved yet.</p>}
+        {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      </Card>
 
       {sheet && (
         <div className="mt-6 space-y-6">

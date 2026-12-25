@@ -152,7 +152,9 @@ test("the screens hide exactly what the API refuses", () => {
   assert.match(a, /rights\.amendSaved \|\| !r\.saved \?/, "a written row offers no Edit");
   const d = src("components/robo/DownloadsClient.tsx");
   assert.match(d, /\{slabExports && \(\s*\n\s*<section>/, "Download Slab Records is not drawn");
-  assert.match(d, /\{slabExports && <hr /, "and its divider goes with it");
+  // CR-025: no dividers between the subsections any more, each is a bordered
+  // panel of its own, so nothing of this one is left to open the page on a rule.
+  assert.doesNotMatch(d, /<hr\b/, "and nothing of it is left behind");
 });
 
 test("the rights reach the screens from the SERVER, never from the browser", () => {
