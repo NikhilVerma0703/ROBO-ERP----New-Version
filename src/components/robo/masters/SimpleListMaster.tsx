@@ -1,10 +1,12 @@
 "use client";
 import { useState, useEffect } from "react";
 import { Empty } from "@/components/ui";
+import { AddTitle, ErrorNote, Glyph, ListHead, Loading, MASTER_ICON, addButton, card, control, deleteButton, fieldLabel } from "./mastersParts";
 
 interface Item { id: string; name: string; }
 
-const inp = "border border-gray-300 bg-white rounded-lg px-3 py-2 text-sm shadow-sm transition focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20";
+/** What one record of each list is called, for the add card and the count. */
+const NOUN = { tools: ["tool", "tools"], liquids: ["liquid", "liquids"], powders: ["powder", "powders"] } as const;
 
 /** Shared add/list/delete UI for the simple name-only masters (tools, liquids, powders). */
 export function SimpleListMaster({ endpoint, emptyText }: { endpoint: "tools" | "liquids" | "powders"; emptyText: string }) {
@@ -12,8 +14,10 @@ export function SimpleListMaster({ endpoint, emptyText }: { endpoint: "tools" | 
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // CR-027: the list says "Loading…" until it is read, not that it is empty.
+  const [loaded, setLoaded] = useState(false);
 
-  const load = () => fetch(`/api/robo/${endpoint}`).then(r => r.json()).then((d: Item[]) => setItems(d));
+  const load = () => fetch(`/api/robo/${endpoint}`).then(r => r.json()).then((d: Item[]) => { setItems(d); setLoaded(true); });
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = async (e: React.FormEvent) => {
@@ -44,26 +48,42 @@ export function SimpleListMaster({ endpoint, emptyText }: { endpoint: "tools" | 
     load();
   };
 
+  const [one, many] = NOUN[endpoint];
   return (
-    <div className="max-w-xl">
-      <form onSubmit={add} className="mb-6 flex gap-2">
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="Name"
-          className={`flex-1 ${inp}`} required />
-        <button type="submit" disabled={saving} className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white transition hover:bg-brand/90 disabled:opacity-60">+ Add</button>
-      </form>
-      {error && <div className="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-      {items.length === 0 ? (
-        <Empty>{emptyText}</Empty>
-      ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-          {items.map((item, i) => (
-            <div key={item.id} className={`flex items-center justify-between px-4 py-3 ${i > 0 ? "border-t border-gray-100" : ""}`}>
-              <span className="text-sm font-medium text-gray-800">{item.name}</span>
-              <button onClick={() => del(item)} className="text-xs text-red-400 hover:text-red-600">Delete</button>
-            </div>
-          ))}
+    <div className="max-w-5xl space-y-5">
+      <form onSubmit={add} className={`${card} p-4 sm:p-5`}>
+        <AddTitle>Add a {one}</AddTitle>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <label className="min-w-0 flex-1">
+            <span className={`mb-1.5 block ${fieldLabel}`}>Name</span>
+            <input value={name} onChange={e => setName(e.target.value)} placeholder={`Type the ${one}'s name`}
+              className={`w-full ${control}`} required />
+          </label>
+          <button type="submit" disabled={saving} className={addButton}>
+            <Glyph d={MASTER_ICON.plus} className="h-4 w-4" />
+            {saving ? "Adding…" : "Add"}
+          </button>
         </div>
-      )}
+      </form>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <section className={`${card} overflow-hidden`}>
+        <ListHead title={`All ${many}`} count={loaded ? items.length : null} noun={[one, many]} />
+        {!loaded ? <Loading /> : items.length === 0 ? (
+          <div className="p-4"><Empty>{emptyText}</Empty></div>
+        ) : (
+          <ul className="grid gap-2 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
+            {items.map(item => (
+              <li key={item.id} className="flex items-center justify-between gap-2 rounded-xl border border-gray-100 bg-gray-50/60 py-1.5 pl-3 pr-1.5">
+                <span className="min-w-0 break-words text-sm font-medium text-gray-800">{item.name}</span>
+                <button type="button" onClick={() => del(item)} aria-label={`Delete ${item.name}`} className={deleteButton}>
+                  <Glyph d={MASTER_ICON.trash} className="h-3.5 w-3.5" />
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

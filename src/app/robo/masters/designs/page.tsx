@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Shell } from "@/components/Shell";
 import { MastersNav } from "@/components/robo/masters/MastersNav";
+import { MasterPageHead } from "@/components/robo/masters/mastersParts";
 import { masterListsOnly } from "../access";
 import { DesignsMaster } from "@/components/robo/masters/DesignsMaster";
 
@@ -11,12 +12,9 @@ export default async function RoboDesignsPage() {
   await masterListsOnly();
   return (
     <Shell>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Designs</h1>
-        <p className="mt-1 max-w-2xl text-sm text-gray-500">
-          Master list of robo designs. Expand a design to see the programs linked to it.
-        </p>
-      </div>
+      <MasterPageHead icon="designs" title="Designs">
+        Master list of robo designs. Expand a design to see the programs linked to it.
+      </MasterPageHead>
       <MastersNav active="designs" />
       <DesignsMaster />
     </Shell>

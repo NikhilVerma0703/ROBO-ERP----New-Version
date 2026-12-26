@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import { ErrorNote, Glyph, Loading, MASTER_ICON, addButton, cancelButton, card, control, deleteButton, fieldLabel, th } from "./mastersParts";
 
 interface DelayCode {
   id: string; code: string; description: string;
@@ -34,7 +35,6 @@ function naturalSort(a: DelayCode, b: DelayCode) {
   return a.code.localeCompare(b.code);
 }
 
-const inp = "w-full border border-gray-300 rounded px-2 py-1.5 text-sm transition focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20";
 
 export function DelayCodesMaster() {
   const [codes, setCodes] = useState<DelayCode[]>([]);
@@ -119,110 +119,107 @@ export function DelayCodesMaster() {
     load();
   };
 
-  if (loading) return (
-    <div className="flex h-64 items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-brand" />
-    </div>
-  );
+  if (loading) return <Loading />;
 
   return (
-    <div className="max-w-4xl">
-      <p className="mb-4 text-sm text-gray-500">
-        {codes.length} delay codes across {CATEGORY_CONFIG.filter(c => grouped[c.key]?.length).length} categories
+    <div className="max-w-5xl space-y-5">
+      <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+        <span className="rounded-full bg-white px-3 py-1 font-medium text-gray-700 ring-1 ring-gray-200">
+          {codes.length} delay codes across {CATEGORY_CONFIG.filter(c => grouped[c.key]?.length).length} categories
+        </span>
       </p>
 
-      {deleteError && (
-        <div className="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">{deleteError}</div>
-      )}
+      {deleteError && <ErrorNote>{deleteError}</ErrorNote>}
 
-      <div className="space-y-5">
-        {CATEGORY_CONFIG.map(cfg => {
-          const items = grouped[cfg.key] || [];
-          // Show section even if empty (allows adding)
-          return (
-            <div key={cfg.key} className="overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-              {/* Section header — matches sheet style */}
-              <div className={`${cfg.headerBg} flex items-center gap-3 px-5 py-3 text-white`}>
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/20 text-lg font-bold">
-                  {cfg.letter}
-                </span>
-                <div className="flex-1">
-                  <h2 className="text-sm font-bold tracking-wide">{cfg.title}</h2>
-                </div>
-                <span className="rounded-full bg-white/20 px-2.5 py-1 text-xs">
-                  {items.length} {items.length === 1 ? "code" : "codes"}
-                </span>
-                <button
-                  onClick={() => startAdd(cfg.key)}
-                  className="rounded-lg bg-white/20 px-3 py-1.5 text-xs font-medium transition hover:bg-white/30"
-                >
-                  + Add
-                </button>
-              </div>
+      {CATEGORY_CONFIG.map(cfg => {
+        const items = grouped[cfg.key] || [];
+        // Show section even if empty (allows adding)
+        return (
+          <section key={cfg.key} className={`${card} overflow-hidden`}>
+            {/* The sheet's colour for the category, as a band, its letter tile and its code chips (CR-027). */}
+            <div className={`h-1 ${cfg.headerBg}`} />
+            <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3 sm:px-5">
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base font-bold text-white shadow-sm ${cfg.headerBg}`}>
+                {cfg.letter}
+              </span>
+              <h2 className="min-w-0 flex-1 text-sm font-bold tracking-wide text-gray-900">{cfg.title}</h2>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${cfg.color}`}>
+                {items.length} {items.length === 1 ? "code" : "codes"}
+              </span>
+              <button
+                type="button"
+                onClick={() => startAdd(cfg.key)}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-brand/30 bg-white px-3 text-xs font-semibold text-brand transition hover:bg-brand/5"
+              >
+                <Glyph d={MASTER_ICON.plus} className="h-3.5 w-3.5" />
+                Add
+              </button>
+            </div>
 
-              {/* Add form for this category */}
-              {addingCategory === cfg.key && (
-                <form onSubmit={submitAdd} className="border-b border-brand/10 bg-brand/5 px-5 py-3">
-                  <div className="flex items-end gap-2">
-                    <div className="w-24">
-                      <label className="mb-1 block text-xs text-gray-600">Code</label>
-                      <input value={newCode} onChange={e => setNewCode(e.target.value)}
-                        placeholder={`e.g. ${items.length > 0 ? items[items.length - 1].code.replace(/\d+$/, (n) => String(Number(n) + 1)) : cfg.key[0] + "1"}`}
-                        className={inp}
-                        required autoFocus />
-                    </div>
-                    <div className="flex-1">
-                      <label className="mb-1 block text-xs text-gray-600">Description</label>
-                      <input value={newDesc} onChange={e => setNewDesc(e.target.value)}
-                        placeholder="Describe the delay..."
-                        className={inp}
-                        required />
-                    </div>
-                    {cfg.isRobotSpecific && (
-                      <label className="flex items-center gap-1 whitespace-nowrap text-xs text-gray-600">
-                        <input type="checkbox" checked={newRobotSpecific} onChange={e => setNewRobotSpecific(e.target.checked)}
-                          className="rounded border-gray-300" />
-                        Robot-specific
-                      </label>
-                    )}
-                    <button type="submit" disabled={saving}
-                      className="rounded bg-brand px-3 py-1.5 text-sm font-medium text-white transition hover:bg-brand/90 disabled:opacity-60">
+            {/* Add form for this category */}
+            {addingCategory === cfg.key && (
+              <form onSubmit={submitAdd} className="border-b border-brand/10 bg-brand/5 px-4 py-4 sm:px-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                  <div className="sm:w-32">
+                    <label htmlFor={`code-${cfg.key}`} className={`mb-1.5 block ${fieldLabel}`}>Code</label>
+                    <input id={`code-${cfg.key}`} value={newCode} onChange={e => setNewCode(e.target.value)}
+                      placeholder={`e.g. ${items.length > 0 ? items[items.length - 1].code.replace(/\d+$/, (n) => String(Number(n) + 1)) : cfg.key[0] + "1"}`}
+                      className={`w-full font-mono ${control}`}
+                      required autoFocus />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor={`desc-${cfg.key}`} className={`mb-1.5 block ${fieldLabel}`}>Description</label>
+                    <input id={`desc-${cfg.key}`} value={newDesc} onChange={e => setNewDesc(e.target.value)}
+                      placeholder="Describe the delay..."
+                      className={`w-full ${control}`}
+                      required />
+                  </div>
+                  {cfg.isRobotSpecific && (
+                    <label className="flex h-10 items-center gap-2 whitespace-nowrap text-sm text-gray-700">
+                      <input type="checkbox" checked={newRobotSpecific} onChange={e => setNewRobotSpecific(e.target.checked)}
+                        className="h-4 w-4 rounded border-gray-300 text-brand focus:ring-brand/30" />
+                      Robot-specific
+                    </label>
+                  )}
+                  <div className="flex gap-2">
+                    <button type="submit" disabled={saving} className={addButton}>
                       {saving ? "..." : "Add"}
                     </button>
-                    <button type="button" onClick={cancelAdd}
-                      className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
+                    <button type="button" onClick={cancelAdd} className={cancelButton}>
                       Cancel
                     </button>
                   </div>
-                  {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
-                </form>
-              )}
+                </div>
+                {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+              </form>
+            )}
 
-              {items.length === 0 ? (
-                <p className="px-5 py-4 text-sm text-gray-400">No delay codes yet. Click &quot;+ Add&quot; to create one.</p>
-              ) : (
+            {items.length === 0 ? (
+              <p className="px-5 py-4 text-sm text-gray-400">No delay codes yet. Click &quot;Add&quot; to create one.</p>
+            ) : (
+              <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50">
                     <tr>
-                      <th className="w-12 px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">#</th>
-                      <th className="px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">Description</th>
-                      <th className="w-40 px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">{cfg.codeHeader}</th>
-                      <th className="w-24 px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500"></th>
+                      <th className={`w-12 ${th}`}>#</th>
+                      <th className={th}>Description</th>
+                      <th className={`sm:w-48 ${th}`}>{cfg.codeHeader}</th>
+                      <th className={`w-24 ${th} text-right`}></th>
                     </tr>
                   </thead>
                   <tbody>
                     {items.map((c, i) => (
-                      <tr key={c.id} className="border-t border-gray-50 hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-medium text-gray-400">{i + 1}</td>
-                        <td className="px-4 py-2.5 text-gray-700">{c.description}</td>
+                      <tr key={c.id} className="border-t border-gray-100 transition hover:bg-slate-50">
+                        <td className="px-4 py-2.5 font-medium tabular-nums text-gray-400">{i + 1}</td>
+                        <td className="px-4 py-2.5 text-gray-800">{c.description}</td>
                         <td className="px-4 py-2.5">
-                          <span className={`rounded px-2.5 py-0.5 font-mono text-xs font-bold ${cfg.color}`}>
+                          <span className={`rounded-md px-2.5 py-0.5 font-mono text-xs font-bold ${cfg.color}`}>
                             {c.code}
                           </span>
                         </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button onClick={() => del(c)}
-                            className="text-xs font-medium text-red-400 hover:text-red-600 active:text-red-700">
+                        <td className="px-4 py-2 text-right">
+                          <button type="button" onClick={() => del(c)} aria-label={`Delete delay code ${c.code}`} className={deleteButton}>
+                            <Glyph d={MASTER_ICON.trash} className="h-3.5 w-3.5" />
                             Delete
                           </button>
                         </td>
@@ -230,11 +227,11 @@ export function DelayCodesMaster() {
                     ))}
                   </tbody>
                 </table>
-              )}
-            </div>
-          );
-        })}
-      </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

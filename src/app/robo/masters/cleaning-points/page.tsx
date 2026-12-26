@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Shell } from "@/components/Shell";
 import { MastersNav } from "@/components/robo/masters/MastersNav";
+import { MasterPageHead } from "@/components/robo/masters/mastersParts";
 import { masterListsOnly } from "../access";
 import { CleaningPointsMaster } from "@/components/robo/masters/CleaningPointsMaster";
 import { mayManageCleaning } from "@/lib/rbac";
@@ -13,12 +14,9 @@ export default async function RoboCleaningPointsPage() {
   await masterListsOnly();
   return (
     <Shell>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Cleaning Inspection/Points</h1>
-        <p className="mt-1 max-w-2xl text-sm text-gray-500">
-          The cleaning points of the Cleaning section, under their Robo. A change here shows on the Cleaning page at once.
-        </p>
-      </div>
+      <MasterPageHead icon="cleaning-points" title="Cleaning Inspection/Points">
+        The cleaning points of the Cleaning section, under their Robo. A change here shows on the Cleaning page at once.
+      </MasterPageHead>
       <MastersNav active="cleaning-points" />
       <CleaningPointsMaster canEdit={await mayManageCleaning()} />
     </Shell>

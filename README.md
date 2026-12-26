@@ -43,8 +43,10 @@ development and manual testing.
   its own, and rows that save themselves), CR-023 (Attendance's operator
   names larger, its rows taller), CR-024 (Cleaning Scope Selection: a record
   covers only the sections ticked), CR-025 (the Downloads page in a cleaner
-  layout, its four subsections in bordered panels; nothing it does changed)
-  and CR-026 (Attendance's three explanatory notes taken off, in Chromia too).
+  layout, its four subsections in bordered panels; nothing it does changed),
+  CR-026 (Attendance's three explanatory notes taken off, in Chromia too) and
+  CR-027 (Master Lists in a cleaner look, its seven tabs in one bar; nothing
+  it does changed).
   CR-005, CR-006, CR-009, CR-011, CR-012, CR-015 and CR-024 each add a
   migration: run `npx prisma migrate deploy`.
 - **No sign-in.** Opening http://localhost:3000 goes straight to **Slab Entry**.
